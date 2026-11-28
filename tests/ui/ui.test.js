@@ -95,3 +95,15 @@ test("every element id in index.html is unique", () => {
   const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
   assert.deepEqual(dupes, [], `duplicate ids: ${dupes.join(", ")}`);
 });
+
+test("vault folder tree: order, stand-in folders, collapsing", () => {
+  const { tree } = require(path.join(UI, "js", "util.js"));
+  const e = (path, is_dir = false) => ({ path, is_dir });
+  const entries = [e("b.txt"), e("Tax/", true), e("Tax/r10.zip"), e("Tax/r2.zip"), e("Photos/trip/a.heic"), e("Tax 2/x")];
+  const rows = tree(entries, new Set());
+  assert.deepEqual(rows.map((r) => `${r.depth}:${r.path}`),
+    ["0:Photos", "1:Photos/trip", "2:Photos/trip/a.heic", "0:Tax", "1:Tax/r2.zip", "1:Tax/r10.zip", "0:Tax 2", "1:Tax 2/x", "0:b.txt"]);
+  assert.equal(rows[0].entry.virtual, true);
+  assert.equal(rows[3].entry, entries[1]);
+  assert.deepEqual(tree(entries, new Set(["Photos", "Tax"])).map((r) => r.path), ["Photos", "Tax", "Tax 2", "Tax 2/x", "b.txt"]);
+});

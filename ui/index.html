@@ -76,6 +76,7 @@
         </header>
 
         <div class="enc-grid" id="encForm">
+          <div class="enc-side">
           <div class="dropzone" id="encDrop" data-drop="encrypt">
             <div class="dial" aria-hidden="true">
               <svg viewBox="0 0 200 200">
@@ -94,16 +95,16 @@
               <button class="btn" id="btnAddNote" data-i18n="enc.addNote"></button>
             </div>
           </div>
+          <div class="selection" id="selection" hidden>
+            <div class="selection-head">
+              <h2 id="selSummary"></h2>
+              <button class="link muted" id="btnClearSel" data-i18n="enc.clear"></button>
+            </div>
+            <ul class="items" id="selList"></ul>
+          </div>
+          </div>
 
           <div class="enc-side">
-            <div class="selection" id="selection" hidden>
-              <div class="selection-head">
-                <h2 id="selSummary"></h2>
-                <button class="link muted" id="btnClearSel" data-i18n="enc.clear"></button>
-              </div>
-              <ul class="items" id="selList"></ul>
-            </div>
-
             <form class="pw-form" id="encPwForm" autocomplete="off">
               <label for="encPw" data-i18n="enc.password"></label>
               <div class="pw-field">
@@ -186,6 +187,7 @@
                 </div>
                 <button type="submit" class="btn primary wide" id="btnUnlock" data-i18n="open.submit"></button>
                 <p class="msg" id="openMsg" role="alert" hidden></p>
+                <p class="hint" id="openTip" data-i18n="open.tip"></p>
               </form>
             </div>
           </div>

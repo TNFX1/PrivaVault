@@ -1,6 +1,6 @@
 # PrivaVault
 
-Offline file encryption for Linux and Windows. Built with Tauri 2 and Rust (MIT license). Current release: 2.5.1.
+Offline file encryption for Linux and Windows. Built with Tauri 2 and Rust (MIT license). Current release: 2.5.2.
 
 ## Layout
 
@@ -47,5 +47,5 @@ Offline file encryption for Linux and Windows. Built with Tauri 2 and Rust (MIT 
 - Native dialogs, drag and drop, and notifications are not covered by automated tests.
 - The Windows build has never been run by hand (CI only), and the installer is unsigned.
 - There has been no independent crypto review.
-- The right-click menus (Dolphin service menu, Nautilus extension, Windows installer hook in `packaging/windows/hooks.nsh`) have not been clicked through by hand; the Windows hook is only built in CI.
+- Right-click menus: the owner tried them on Linux and they work (2026-11-28). The Windows installer hook (`packaging/windows/hooks.nsh`) is only built in CI, never clicked by hand.
 - GUI e2e on a Turkish desktop: run it with `LANG=en_US.UTF-8` (it matches English texts); headless with Xvfb (`DISPLAY=:N GDK_BACKEND=x11`, no `WAYLAND_DISPLAY`).

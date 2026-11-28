@@ -20,12 +20,15 @@ const state = {
   busy: false,
   lastActivity: Date.now(),
   updateUrl: null,
+  collapsed: new Set(),
 };
 
 // ---------------------------------------------------------------- i18n & formatting
 function t(key, vars) {
   const dict = window.I18N[state.lang] || window.I18N.en;
-  let s = dict[key] ?? window.I18N.en[key] ?? key;
+  // Singular wording lives under "<key>_one" ("1 files" reads wrong).
+  const one = vars?.n === 1 ? dict[`${key}_one`] ?? window.I18N.en[`${key}_one`] : undefined;
+  let s = one ?? dict[key] ?? window.I18N.en[key] ?? key;
   if (vars) for (const [k, v] of Object.entries(vars)) s = s.split(`{${k}}`).join(String(v));
   return s;
 }
@@ -391,14 +394,16 @@ function setPicked(info) {
   if (!info || !info.is_vault) {
     state.picked = null;
     $("pickedVault").hidden = true;
+    $("openTip").hidden = false;
     $("openDrop").classList.remove("has");
     if (info) showMsg($("openMsg"), t("open.notVault"));
     return;
   }
   state.picked = info;
   $("pickedVault").hidden = false;
+  $("openTip").hidden = true;
   $("pickedName").textContent = info.name;
-  $("pickedMeta").textContent = `${fmtBytes(info.size)} · ${info.path}`;
+  $("pickedMeta").textContent = `${fmtBytes(info.size)} · ${info.path.slice(0, info.path.length - info.name.length).replace(/[\\/]$/, "") || info.path}`;
   $("openDrop").classList.add("has");
   $("openPw").focus();
 }
@@ -413,6 +418,8 @@ async function unlock(ev) {
     const res = await runOp(() => invoke("open_vault", { path: state.picked.path, password: pw }));
     $("openPw").value = "";
     state.vault = res;
+    // Big vaults open folded so the first screen stays readable.
+    state.collapsed = new Set(res.entries.length > 50 ? PVUtil.tree(res.entries, new Set()).filter((r) => r.entry.is_dir).map((r) => r.path) : []);
     state.lastActivity = Date.now();
     logActivity("unlocked", "act.unlocked", { name: res.name });
     $("vaultRows").closest("table").classList.add("animate");
@@ -454,15 +461,18 @@ function renderRows() {
   const v = state.vault;
   if (!v) return;
   const q = $("vaultFilter").value.trim().toLowerCase();
-  const rows = v.entries.filter((e) => !q || e.path.toLowerCase().includes(q));
-  $("vaultCount").textContent = t("vault.count", { n: rows.length, total: v.entries.length });
-  $("vaultEmpty").hidden = rows.length > 0;
+  const matches = v.entries.filter((e) => !q || e.path.toLowerCase().includes(q));
+  // While filtering, show a flat list with each match's folder; otherwise a folder tree.
+  const rows = q ? matches.map((e) => ({ entry: e, depth: 0 })) : PVUtil.tree(v.entries, state.collapsed);
+  $("vaultCount").textContent = t("vault.count", { n: matches.length, total: v.entries.length });
+  $("vaultEmpty").hidden = matches.length > 0;
   $("vaultEmpty").textContent = v.entries.length === 0 ? t("vault.empty") : t("vault.noMatch", { q });
-  $("vaultRows").replaceChildren(...rows.slice(0, 5000).map((e, i) => {
+  $("vaultRows").replaceChildren(...rows.slice(0, 5000).map(({ entry: e, path, depth }, i) => {
     const trimmed = e.path.replace(/[\\/]+$/, "");
     const cut = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-    const dir = cut >= 0 ? trimmed.slice(0, cut + 1) : "";
+    const dir = q && cut >= 0 ? trimmed.slice(0, cut + 1) : "";
     const base = cut >= 0 ? trimmed.slice(cut + 1) : trimmed;
+    if (e.is_dir && !q) return folderRow(e, path, base, depth, i);
     const kind = !e.is_dir && !e.unsafe_path ? previewKind(base, e.size) : null;
     const name = h("div", { class: `entry-name${kind ? " previewable" : ""}`, title: e.unsafe_path ? t("vault.unsafeEntry") : e.path },
       icon(e.is_dir ? "dir" : "file"),
@@ -480,12 +490,27 @@ function renderRows() {
     const remove = readOnly ? null : h("button", { class: "btn ghost", type: "button", text: t("vault.remove"), "aria-label": `${t("vault.remove")} ${base}`,
       onclick: () => removeEntry(e, base) });
     const action = h("span", {}, save, edit, remove);
-    return h("tr", { class: e.unsafe_path ? "unsafe" : "", vars: { "--i": Math.min(i, 30) } },
-      h("td", {}, name),
+    return h("tr", { class: e.unsafe_path ? "unsafe" : "", vars: { "--i": Math.min(i, 30), "--depth": depth } },
+      h("td", { class: "tree" }, name),
       h("td", { class: "num", text: e.is_dir ? "" : fmtBytes(e.size) }),
       h("td", { class: "when", text: fmtDate(e.modified) }),
       h("td", { class: "act" }, action));
   }));
+}
+
+function folderRow(e, path, base, depth, i) {
+  const open = !state.collapsed.has(path);
+  const toggle = h("button", { class: "twisty", type: "button", "aria-expanded": String(open),
+    onclick: () => { open ? state.collapsed.add(path) : state.collapsed.delete(path); renderRows(); } },
+    icon("dir"), h("span", { class: "label", text: base }));
+  const remove = e.virtual || state.vault.parts > 1 ? null :
+    h("button", { class: "btn ghost", type: "button", text: t("vault.remove"), "aria-label": `${t("vault.remove")} ${base}`,
+      onclick: () => removeEntry(e, base) });
+  return h("tr", { class: "folder", vars: { "--i": Math.min(i, 30), "--depth": depth } },
+    h("td", { class: "tree" }, h("div", { class: "entry-name" }, toggle)),
+    h("td", { class: "num" }),
+    h("td", { class: "when", text: e.virtual ? "" : fmtDate(e.modified) }),
+    h("td", { class: "act" }, h("span", {}, remove)));
 }
 
 // ---------------------------------------------------------------- editing the open vault

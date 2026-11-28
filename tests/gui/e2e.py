@@ -284,7 +284,7 @@ def main():
         rows = app.js('return [...document.querySelectorAll("#vaultRows tr")].map(r => r.querySelector(".label").textContent);')
         check("split vault opens from its second part", sorted(rows) == ["IMG_0412.jpg", "Shopping.txt"], rows)
         check("split vault is read-only", app.visible("splitNote") and not app.visible("btnVaultAdd") and not app.visible("btnNewNote")
-              and app.js('return [...document.querySelectorAll("#vaultRows button")].every(b => b.textContent === t("vault.save"));'))
+              and app.js('return [...document.querySelectorAll("#vaultRows button:not(.twisty)")].every(b => b.textContent === t("vault.save"));'))
         app.click("btnLock")
         app.wait('document.getElementById("vaultPane").hidden', what="split locked")
 

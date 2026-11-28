@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.5.2 — 2026-11-28
+
+- Open vault: files are shown as a folder tree. Click a folder to fold or unfold it; vaults with more
+  than 50 entries open folded. Searching still shows a flat list with each file's folder.
+- Open a vault: a tip about double-clicking `.pvault` files, and the picked vault shows its folder
+  instead of the full path twice.
+- Lock files: the list of picked files now sits under the drop area, so the password fields and the
+  *Lock into vault* button stay in view.
+- English counts read "1 file" instead of "1 files".
+- Turkish: "öğe" spelled the same everywhere, and the vault prompts use the same polite form as the rest.
+
 ## 2.5.1 — 2026-11-18
 
 (2.5.0 was tagged but never published: CI stopped at the formatting check.)

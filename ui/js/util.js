@@ -33,7 +33,35 @@
     return false;
   }
 
-  const api = { strength, newer };
+  // Vault entries as a folder tree: parents before children, folders before files, names in
+  // natural order. Folders that only exist as a path prefix get a stand-in row ({virtual: true}).
+  // Rows inside a folder listed in `collapsed` ("a/b" form) are left out.
+  function tree(entries, collapsed) {
+    const parts = (p) => p.replace(/[\\/]+$/, "").split(/[\\/]/);
+    const rows = entries.map((e) => ({ e, key: parts(e.path) }));
+    const dirs = new Set(rows.filter((r) => r.e.is_dir).map((r) => r.key.join("/")));
+    for (const r of rows.slice()) {
+      for (let i = 1; i < r.key.length; i++) {
+        const k = r.key.slice(0, i).join("/");
+        if (!dirs.has(k)) { dirs.add(k); rows.push({ e: { path: k, is_dir: true, virtual: true }, key: r.key.slice(0, i) }); }
+      }
+    }
+    const folderAt = (r, i) => r.key.length > i + 1 || r.e.is_dir;
+    rows.sort((a, b) => {
+      for (let i = 0; i < Math.min(a.key.length, b.key.length); i++) {
+        if (a.key[i] === b.key[i]) continue;
+        const fa = folderAt(a, i), fb = folderAt(b, i);
+        if (fa !== fb) return fa ? -1 : 1;
+        return a.key[i].localeCompare(b.key[i], undefined, { numeric: true, sensitivity: "base" });
+      }
+      return a.key.length - b.key.length;
+    });
+    const hidden = (key) => key.some((_, i) => i < key.length - 1 && collapsed.has(key.slice(0, i + 1).join("/")));
+    return rows.filter((r) => !hidden(r.key))
+      .map((r) => ({ entry: r.e, path: r.key.join("/"), name: r.key[r.key.length - 1], depth: r.key.length - 1 }));
+  }
+
+  const api = { strength, newer, tree };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.PVUtil = api;
 })(typeof window !== "undefined" ? window : globalThis);
