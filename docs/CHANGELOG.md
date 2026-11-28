@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.5.3 — 2026-11-28
+
+Same as 2.5.2, which was never published: the release build stopped because two libraries (cookie, url) had new security advisories. Both are updated.
+
 ## 2.5.2 — 2026-11-28
 
 - Open vault: files are shown as a folder tree. Click a folder to fold or unfold it; vaults with more

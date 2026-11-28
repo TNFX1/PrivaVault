@@ -69,6 +69,9 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="2.5.3" date="2026-11-28">
+      <description><p>Folder tree in the open vault, a tidier Lock files screen, wording fixes, and security updates of two libraries (cookie, url).</p></description>
+    </release>
     <release version="2.5.2" date="2026-11-28">
       <description><p>Folder tree in the open vault, a tidier Lock files screen, and wording fixes.</p></description>
     </release>
