@@ -3,24 +3,33 @@
 //! This crate has no GUI or platform-framework dependencies so it can be tested on any OS
 //! with `cargo test` and reused by other front-ends.
 //!
-//! * [`create_vault`] — encrypt files/folders into a new v2 vault.
-//! * [`Vault::open`] — open a v1 (PrivaVault 1.x) or v2 vault, list its entries, extract.
+//! * [`create_vault`] — encrypt files/folders into a new v3 vault.
+//! * [`Vault::open`] — open a v1 (PrivaVault 1.x), v2 or v3 vault, list its entries, extract.
 
+pub mod ecc;
 pub mod error;
 pub mod fsutil;
 pub mod kdf;
+pub mod keyfile;
 pub mod notes;
 pub mod parts;
+pub mod passphrase;
 pub mod paths;
+pub mod recipient;
 pub mod v1;
 pub mod v2;
+pub mod v3;
 
 pub use error::{Error, Result};
 pub use fsutil::remove_originals;
 pub use kdf::{ScryptParams, Strength};
+pub use keyfile::{keyfile_digest, Credentials};
 pub use notes::Note;
 pub use parts::{part_paths, split_vault};
+pub use passphrase::generate_passphrase;
+pub use recipient::{generate_identity, load_identity, public_of, save_identity, PublicKey};
 pub use v2::CreateReport;
+pub use v3::{LockOptions, SlotInfo};
 
 use error::IoContext;
 use fsutil::AtomicFile;
@@ -95,6 +104,7 @@ pub struct EntryInfo {
 pub enum Format {
     V1,
     V2,
+    V3,
 }
 
 /// Identify a vault's format from its header without a password.
@@ -103,9 +113,19 @@ pub fn detect_format(path: &Path) -> Result<Format> {
     let first = parts::part_paths(path).map(|p| p[0].clone());
     let path = first.as_deref().unwrap_or(path);
     let mut f = File::open(path).ctx(|| format!("cannot open {}", path.display()))?;
-    let mut magic = [0u8; 8];
-    let n = f.read(&mut magic).ctx(|| format!("cannot read {}", path.display()))?;
-    if n == 8 && &magic == v2::MAGIC {
+    let mut head = [0u8; 30];
+    let mut n = 0;
+    while n < head.len() {
+        let got = f.read(&mut head[n..]).ctx(|| format!("cannot read {}", path.display()))?;
+        if got == 0 {
+            break;
+        }
+        n += got;
+    }
+    if v3::parse_preamble(&head[..n]).is_some() {
+        return Ok(Format::V3);
+    }
+    if n >= 8 && &head[..8] == v2::MAGIC {
         return Ok(Format::V2);
     }
     // v1 has no magic number; it is the fallback for anything big enough to hold its header.
@@ -117,18 +137,18 @@ pub fn detect_format(path: &Path) -> Result<Format> {
     }
 }
 
-/// Encrypt `inputs` (files and/or folders) into a new v2 vault at `output`.
+/// Encrypt `inputs` (files and/or folders) into a new v3 vault at `output`.
 ///
 /// `output` is written atomically; it replaces an existing file only because the caller
 /// obtained it from a save dialog that already confirmed the overwrite.
 pub fn create_vault(
     inputs: &[PathBuf],
     output: &Path,
-    password: &str,
-    kdf: ScryptParams,
+    creds: &Credentials,
+    opts: &LockOptions,
     job: &Job,
 ) -> Result<CreateReport> {
-    v2::create(inputs, output, password, kdf, job)
+    create_vault_with_notes(inputs, &[], output, creds, opts, job)
 }
 
 /// [`create_vault`] plus `notes`, stored as top-level `.txt` files. `inputs` may be empty when
@@ -137,17 +157,12 @@ pub fn create_vault_with_notes(
     inputs: &[PathBuf],
     notes: &[Note],
     output: &Path,
-    password: &str,
-    kdf: ScryptParams,
+    creds: &Credentials,
+    opts: &LockOptions,
     job: &Job,
 ) -> Result<CreateReport> {
-    if notes.is_empty() {
-        return v2::create(inputs, output, password, kdf, job);
-    }
-    if password.is_empty() {
-        return Err(Error::InvalidParams("empty password"));
-    }
-    let collected = if inputs.is_empty() { v2::Collected::default() } else { v2::collect_inputs(inputs)? };
+    let collected =
+        if inputs.is_empty() && !notes.is_empty() { v2::Collected::default() } else { v2::collect_inputs(inputs)? };
     if let Some(src) = collected.sources.iter().flatten().find(|s| v2::same_file_pub(s, output)) {
         return Err(Error::OutputIsInput(src.clone()));
     }
@@ -157,7 +172,7 @@ pub fn create_vault_with_notes(
     entries.extend(notes::note_entries(notes, &mut taken));
     let total: u64 = entries.iter().filter(|e| e.kind == v2::EntryKind::File).map(|e| e.size).sum();
     let mut done = 0u64;
-    let output = v2::write_vault(&entries, output, password, kdf, job, |i, out, job| {
+    let output = v3::write_vault(&entries, output, creds, opts, job, |i, out, job| {
         if i < first_note {
             let src = collected.sources[i].as_ref().expect("file entries have a source");
             v2::copy_file(src, entries[i].size, out, job, &mut done, total)
@@ -175,6 +190,20 @@ pub fn create_vault_with_notes(
     })
 }
 
+/// Which ways into the vault at `path` exist. v1 and v2 vaults have only a password.
+pub fn slot_info(path: &Path) -> Result<SlotInfo> {
+    match detect_format(path)? {
+        Format::V3 => v3::peek_slots(path),
+        _ => Ok(SlotInfo { password: true, keyfile: false, recipients: 0 }),
+    }
+}
+
+/// Copy a v3 vault with error correction to `output` with all damage repaired; no password needed.
+/// Returns how many bytes were repaired.
+pub fn repair_copy(vault: &Path, output: &Path, job: &Job) -> Result<u64> {
+    v3::repair_copy(vault, output, job)
+}
+
 /// Lower-cased first path components, for keeping new top-level names apart.
 fn top_names(entries: &[v2::ManifestEntry]) -> std::collections::HashSet<String> {
     entries.iter().map(|e| e.path.split('/').next().unwrap_or("").to_lowercase()).collect()
@@ -187,9 +216,18 @@ fn write_note(note: &Note, out: &mut dyn std::io::Write, job: &Job, done: &mut u
     Ok(())
 }
 
+#[allow(clippy::large_enum_variant)] // one per open vault
 pub enum Vault {
     V1(v1::V1Vault),
     V2(v2::V2Vault),
+    V3(v3::V3Vault),
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct VerifyReport {
+    pub bytes: u64,
+    /// Damaged bytes repaired by error correction (v3 vaults that have it).
+    pub repaired: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -203,11 +241,12 @@ pub struct ExtractReport {
 }
 
 impl Vault {
-    pub fn open(path: &Path, password: &str, job: &Job) -> Result<Vault> {
-        if password.is_empty() {
+    pub fn open(path: &Path, creds: &Credentials, job: &Job) -> Result<Vault> {
+        let format = detect_format(path)?;
+        let password = creds.password.as_str();
+        if password.is_empty() && (format != Format::V3 || creds.identity.is_none()) {
             return Err(Error::InvalidParams("empty password"));
         }
-        let format = detect_format(path)?;
         Ok(match format {
             Format::V1 => {
                 let file = File::open(path).ctx(|| format!("cannot open {}", path.display()))?;
@@ -215,7 +254,46 @@ impl Vault {
             }
             // A part of a split vault opens the whole set
             Format::V2 => Vault::V2(v2::V2Vault::open(parts::VaultFile::open(path)?, password, job)?),
+            Format::V3 => Vault::V3(v3::V3Vault::open(parts::VaultFile::open(path)?, creds, job)?),
         })
+    }
+
+    /// How this vault was locked; editing it keeps these. v1/v2 vaults get the new defaults.
+    pub fn options(&self) -> LockOptions {
+        match self {
+            Vault::V3(v) => v.options(),
+            Vault::V2(v) => LockOptions { kdf: v.kdf(), ..LockOptions::default() },
+            Vault::V1(_) => LockOptions::default(),
+        }
+    }
+
+    pub fn slot_info(&self) -> SlotInfo {
+        match self {
+            Vault::V3(v) => v.slot_info(),
+            _ => SlotInfo { password: true, keyfile: false, recipients: 0 },
+        }
+    }
+
+    /// Write this vault to `output` (usually its own path) protected by `creds`. v3 vaults keep
+    /// their contents and people's keys and only get a new password slot; v1/v2 vaults are
+    /// rewritten as v3.
+    pub fn change_password(
+        &mut self,
+        output: &Path,
+        creds: &Credentials,
+        kdf: ScryptParams,
+        job: &Job,
+    ) -> Result<PathBuf> {
+        if self.part_count() > 1 {
+            return Err(Error::InvalidParams("split vaults cannot be edited"));
+        }
+        match self {
+            Vault::V3(v) => v.change_password(output, creds, kdf, job),
+            _ => {
+                let opts = LockOptions { kdf, ..self.options() };
+                Ok(self.rewrite_with_notes(output, creds, &opts, &[], &[], &[], job)?.output)
+            }
+        }
     }
 
     /// Number of files the vault is stored in: more than 1 for a split vault.
@@ -223,6 +301,7 @@ impl Vault {
         match self {
             Vault::V1(_) => 1,
             Vault::V2(v) => v.part_count(),
+            Vault::V3(v) => v.part_count(),
         }
     }
 
@@ -230,6 +309,7 @@ impl Vault {
         match self {
             Vault::V1(_) => Format::V1,
             Vault::V2(_) => Format::V2,
+            Vault::V3(_) => Format::V3,
         }
     }
 
@@ -241,6 +321,10 @@ impl Vault {
                 let k = v.kdf();
                 format!("scrypt (N=2^{}, r={}, p={}, {} MiB)", k.log_n, k.r, k.p, k.memory_bytes() >> 20)
             }
+            Vault::V3(v) => {
+                let k = v.kdf();
+                format!("scrypt (N=2^{}, r={}, p={}, {} MiB)", k.log_n, k.r, k.p, k.memory_bytes() >> 20)
+            }
         }
     }
 
@@ -248,6 +332,7 @@ impl Vault {
         match self {
             Vault::V1(v) => v.entries(),
             Vault::V2(v) => v.entries(),
+            Vault::V3(v) => v.entries(),
         }
     }
 
@@ -255,6 +340,7 @@ impl Vault {
         match self {
             Vault::V1(v) => v.is_executable(index),
             Vault::V2(v) => v.is_executable(index),
+            Vault::V3(v) => v.is_executable(index),
         }
     }
 
@@ -262,24 +348,25 @@ impl Vault {
         match self {
             Vault::V1(v) => v.copy_entry(index, out, job, base, total),
             Vault::V2(v) => v.copy_entry(index, out, job, base, total),
+            Vault::V3(v) => v.copy_entry(index, out, job, base, total),
         }
     }
 
     /// Write this vault's contents — minus `remove` (vault paths; a folder takes its contents with
-    /// it), plus `add` (files/folders from disk, at the top level) — to a new v2 vault at `output`
+    /// it), plus `add` (files/folders from disk, at the top level) — to a new v3 vault at `output`
     /// protected by `password`. Used to add/remove files and to change the password; v1 vaults come
     /// out as v2. `output` may be this vault's own file: it is only replaced once the new one is
     /// complete, and the caller reopens it afterwards.
     pub fn rewrite(
         &mut self,
         output: &Path,
-        password: &str,
-        kdf: ScryptParams,
+        creds: &Credentials,
+        opts: &LockOptions,
         remove: &[String],
         add: &[PathBuf],
         job: &Job,
     ) -> Result<CreateReport> {
-        self.rewrite_with_notes(output, password, kdf, remove, add, &[], job)
+        self.rewrite_with_notes(output, creds, opts, remove, add, &[], job)
     }
 
     /// [`Vault::rewrite`] plus `notes` as top-level `.txt` files. To save an edited note, pass its
@@ -288,8 +375,8 @@ impl Vault {
     pub fn rewrite_with_notes(
         &mut self,
         output: &Path,
-        password: &str,
-        kdf: ScryptParams,
+        creds: &Credentials,
+        opts: &LockOptions,
         remove: &[String],
         add: &[PathBuf],
         notes: &[Note],
@@ -332,7 +419,7 @@ impl Vault {
         }
         let total: u64 = entries.iter().filter(|e| e.kind == v2::EntryKind::File).map(|e| e.size).sum();
         let mut done = 0u64;
-        let output = v2::write_vault(&entries, output, password, kdf, job, |i, out, job| {
+        let output = v3::write_vault(&entries, output, creds, opts, job, |i, out, job| {
             if i < first_added {
                 let index = sources[i].expect("file entries have a source");
                 done += self.copy_entry(index, out, job, done, total)?;
@@ -355,14 +442,18 @@ impl Vault {
     }
 
     /// Decrypt and authenticate every file without writing anything. Returns the bytes checked.
-    pub fn verify(&mut self, job: &Job) -> Result<u64> {
+    pub fn verify(&mut self, job: &Job) -> Result<VerifyReport> {
         let files: Vec<(usize, u64)> = self.entries().iter().filter(|e| !e.is_dir).map(|e| (e.index, e.size)).collect();
         let total = files.iter().map(|f| f.1).sum();
         let mut done = 0;
         for (index, _) in files {
             done += self.copy_entry(index, &mut std::io::sink(), job, done, total)?;
         }
-        Ok(done)
+        let repaired = match self {
+            Vault::V3(v) => v.repaired(),
+            _ => 0,
+        };
+        Ok(VerifyReport { bytes: done, repaired })
     }
 
     /// One file's contents in memory (for previews), refused above `max` bytes.

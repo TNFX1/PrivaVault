@@ -31,7 +31,7 @@ impl Rng {
 fn must_fail(dir: &Path, bytes: &[u8], password: &str, what: &str) -> &'static str {
     let p = dir.join("case.pvault");
     fs::write(&p, bytes).unwrap();
-    match Vault::open(&p, password, &Job::none()) {
+    match Vault::open(&p, &c(password), &Job::none()) {
         Ok(mut v) => match v.verify(&Job::none()) {
             Ok(_) => panic!("{what}: a damaged vault opened and verified"),
             Err(e) => e.code(),
@@ -46,8 +46,60 @@ fn v2_sample(dir: &Path) -> Vec<u8> {
     fs::write(src.join("a.txt"), b"hello").unwrap();
     fs::write(src.join("sub/b.bin"), (0..150_000u32).map(|i| (i % 251) as u8).collect::<Vec<_>>()).unwrap();
     let out = dir.join("sample.pvault");
-    create_vault(&[src], &out, PW, FAST, &Job::none()).unwrap();
+    privavault_core::v2::create(&[src], &out, PW, FAST, &Job::none()).unwrap();
     fs::read(out).unwrap()
+}
+
+fn v3_sample(dir: &Path, ecc: bool) -> Vec<u8> {
+    let src = dir.join("src3");
+    fs::create_dir_all(src.join("sub")).unwrap();
+    fs::write(src.join("a.txt"), b"hello").unwrap();
+    fs::write(src.join("sub/b.bin"), (0..150_000u32).map(|i| (i * 7 % 251) as u8).collect::<Vec<_>>()).unwrap();
+    let out = dir.join("sample3.pvault");
+    let opts = privavault_core::LockOptions { kdf: FAST, ecc, ..Default::default() };
+    create_vault(&[src], &out, &c(PW), &opts, &Job::none()).unwrap();
+    fs::read(out).unwrap()
+}
+
+/// Every single-byte change to a v3 vault is either refused, or (preamble copies, error
+/// correction) repaired so the contents come out exactly as written.
+#[test]
+fn v3_any_single_byte_change_is_refused_or_repaired() {
+    for ecc in [false, true] {
+        let d = tempfile::tempdir().unwrap();
+        let good = v3_sample(d.path(), ecc);
+        let p = d.path().join("t.pvault");
+        fs::write(&p, &good).unwrap();
+        let reference: Vec<Vec<u8>> = {
+            let mut v = Vault::open(&p, &c(PW), &Job::none()).unwrap();
+            (0..v.entries().len())
+                .map(|i| v.read_entry(i, u64::MAX, &Job::none()).map(|b| b.to_vec()).unwrap_or_default())
+                .collect()
+        };
+        let mut rng = Rng(0x5eed_0003);
+        let positions: Vec<usize> = (0..200).chain((0..100).map(|_| rng.below(good.len()))).collect();
+        for i in positions.into_iter().filter(|&i| i < good.len()) {
+            let mut b = good.clone();
+            b[i] ^= 0x41;
+            fs::write(&p, &b).unwrap();
+            if let Ok(mut v) = Vault::open(&p, &c(PW), &Job::none()) {
+                let got: std::result::Result<Vec<Vec<u8>>, _> = (0..v.entries().len())
+                    .map(|k| {
+                        v.read_entry(k, u64::MAX, &Job::none()).map(|x| x.to_vec()).or_else(|e| {
+                            if v.entries()[k].is_dir {
+                                Ok(Vec::new())
+                            } else {
+                                Err(e)
+                            }
+                        })
+                    })
+                    .collect();
+                if let Ok(got) = got {
+                    assert_eq!(got, reference, "ecc={ecc} byte {i} changed the contents silently");
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -161,4 +213,13 @@ fn entry_names_never_escape_the_folder() {
             p.display()
         );
     }
+}
+
+fn c(pw: &str) -> privavault_core::Credentials {
+    privavault_core::Credentials::password_only(pw)
+}
+
+#[allow(dead_code)]
+fn o(kdf: privavault_core::ScryptParams) -> privavault_core::LockOptions {
+    privavault_core::LockOptions { kdf, ..Default::default() }
 }

@@ -1,11 +1,12 @@
 # PrivaVault
 
-Offline file encryption for Linux and Windows. Built with Tauri 2 and Rust (MIT license). Current release: 2.5.3.
+Offline file encryption for Linux and Windows. Built with Tauri 2 and Rust (MIT license). Current release: 2.6.0.
 
 ## Layout
 
 - `crates/privavault-core/`: crypto and file formats.
-  - v2 vault format (default for new vaults): scrypt, then HKDF, then AES-256-GCM in STREAM mode with 64 KiB chunks. The header is authenticated and there is a key check.
+  - v3 vault format (default for new vaults since 2.6, `src/v3.rs`): a random file key wrapped in key slots (password slot: scrypt + optional keyfile digest; recipient slot: X25519 like age), AES-256-GCM STREAM over `file data ‖ manifest ‖ length`, per-file deflate, optional Reed-Solomon error correction (`src/ecc.rs`). `src/recipient.rs`: `pv1…` public keys and the identity file (a small v3 vault). `src/passphrase.rs`: EFF wordlist generator.
+  - v2 vault format (2.0–2.5): scrypt, then HKDF, then AES-256-GCM in STREAM mode with 64 KiB chunks. Read and edited; an edited v2 vault is written as v3.
   - v1 vaults (from the Electron 1.x app) can only be read; they are never written.
   - Tests include real 1.4.0 fixtures.
   - `src/notes.rs`: notes stored as top-level `.txt` entries. `src/parts.rs`: split vaults (`name.pvault.001…`), read through `VaultFile`; read-only.

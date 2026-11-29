@@ -413,3 +413,14 @@ textarea {
 }
 textarea:focus-visible { border-color: var(--accent); }
 .items li.note-item .name { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+
+/* 2.6: passphrase generator, keyfile, people's keys, my key */
+.label-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.keyfile-row { display: flex; align-items: center; gap: 10px; margin: -4px 0 12px 28px; min-width: 0; }
+.keyfile-row .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 0; }
+#encPeople { width: 100%; resize: vertical; font-family: var(--mono); font-size: 12px; }
+.pubkey { display: block; font-family: var(--mono); font-size: 12px; word-break: break-all; padding: 8px 10px; margin: 4px 0 10px; border-radius: var(--radius-s); background: var(--bg); border: 1px solid var(--line); user-select: all; }
+#idNone input { width: 100%; margin-bottom: 8px; }
+.more { margin: 4px 0 12px; }
+.more summary { cursor: pointer; color: var(--accent); font-weight: 500; padding: 4px 0 8px; }
+.more[open] summary { margin-bottom: 4px; }

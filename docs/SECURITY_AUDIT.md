@@ -77,6 +77,40 @@ chunk i   = AES-256-GCM(K_payload, nonce = prefix₇ ‖ BE32(i) ‖ last?, aad 
   JavaScript code.
 * KDF test vectors: RFC 7914 §11 (PBKDF2-HMAC-SHA256) and §12 (scrypt).
 
+## 3a. Format v3 (2.6)
+
+```
+file_key  = 32 random bytes (one per vault write)
+K_payload = HKDF-SHA256(file_key, info="PrivaVault v3 payload")
+K_check   = HKDF-SHA256(file_key, info="PrivaVault v3 key check")
+aad       = preamble[0..10] ‖ fixed header (16 B)
+key_check = HMAC-SHA256(K_check, aad)[0..16]
+chunk i   = AES-256-GCM(K_payload, nonce = prefix₇ ‖ BE32(i) ‖ last?, aad)
+
+password slot:  slot_key = HKDF-SHA256(ikm = scrypt(password, salt₁₆), salt = SHA-256(keyfile) or none,
+                                       info = "PrivaVault v3 slot")
+                wrapped  = AES-256-GCM(slot_key, nonce₁₂ random, aad) (file_key)
+recipient slot: eph = random X25519 key; shared = X25519(eph, recipient)
+                wrap = HKDF-SHA256(shared, salt = eph_pub ‖ recipient_pub, info = "PrivaVault v3 x25519")
+                wrapped = AES-256-GCM(wrap, nonce₁₂ random, aad) (file_key)
+```
+
+* The recipient slot follows age's X25519 recipient construction (ephemeral-static ECDH, HKDF bound to
+  both public keys), with AES-256-GCM in place of ChaCha20-Poly1305. Low-order points are refused
+  (`was_contributory`). Slots don't name their recipient; opening tries each one.
+* Slots are outside the chunks' AAD, so a password change rewrites only the header with the same file key.
+  Swapping in a foreign slot gains nothing: a slot only yields the file key to whoever holds its secret.
+* Recipients' public keys are also stored inside the encrypted manifest, so editing the vault can lock it
+  for the same people again; outsiders see only the number of slots.
+* The user's own secret key is stored as a small v3 vault (`identity.pvault`, app config folder) under its
+  own password; the public key sits next to it in `identity.pub`.
+* Compression happens before encryption, per file (deflate). For files, unlike interactive protocols,
+  compression leaks only the compressed size, which the vault size reveals anyway.
+* Error correction (Reed-Solomon, 8 parity bytes per 128) sits *under* authentication: repaired bytes are
+  still checked by GCM, and more damage than the code can fix fails authentication as before.
+* Keyfile: SHA-256 of the whole file, mixed in as the HKDF salt of the password slot; a wrong or missing
+  keyfile is reported as a wrong password.
+
 ## 4. Secrets in memory
 
 * Derived keys and HKDF outputs are `Zeroizing<[u8; 32]>` and wiped on drop; plaintext chunk buffers and
@@ -124,7 +158,7 @@ chunk i   = AES-256-GCM(K_payload, nonce = prefix₇ ‖ BE32(i) ‖ last?, aad 
 
 ## 7. Remaining risks & follow-ups
 
-1. **No independent cryptographic review** of the v2 container format. Recommended before advertising it widely.
+1. **No independent cryptographic review** of the v2 and v3 container formats (v3 adds key slots, X25519 recipients and error correction). Recommended before advertising it widely.
 2. Memory hygiene is best-effort: Rust may leave copies during reallocation, and JS strings can't be wiped.
 3. Header tampering is reported as "wrong password" (see §3).
 4. v1 vaults: full-file authentication followed by decryption is two reads of the file; a local attacker able to

@@ -211,7 +211,7 @@ def main():
         text = app.js(f'return window.__TAURI__.core.invoke("preview_entry", {{index: {idx}}}).then(b => new TextDecoder().decode(b));')
         check("preview reads the file from memory", text == "hello from the vault", text)
         r = call('"verify_vault"')
-        check("verify checks every byte", isinstance(r, int) and r > 0, r)
+        check("verify checks every byte", isinstance(r, dict) and r.get("bytes", 0) > 0 and r.get("repaired") == 0, r)
         new_pw = pw + " changed"
         r = call(f'"edit_vault", {{password: {json.dumps(pw)}, remove: [], add: [], newPassword: {json.dumps(new_pw)}}}')
         check("password changed and vault reopened", "entries" in r, r)
@@ -221,6 +221,37 @@ def main():
         r = call(f'"open_vault", {{path: {json.dumps(str(vault))}, password: {json.dumps(new_pw)}}}')
         check("new password opens it", "entries" in r, r)
         pw = new_pw
+
+        # --- 2.6: format 3, passphrase, keyfile, error correction, my key -------------------------
+        check("vaults are saved in format 3", r.get("format") == "v3", r.get("format"))
+        gen = call('"generate_passphrase"')
+        check("passphrase generator gives 5 words", isinstance(gen, str) and len(gen.split("-")) == 5, gen)
+        kf = work / "my.key"
+        kf.write_bytes(os.urandom(100))
+        kv_src = data / "kf-secret.txt"
+        kv_src.write_text("keyfile protected")
+        r = call(f'"encrypt", {{paths: [{json.dumps(str(kv_src))}], password: "a long password 1", suggestedName: "kf", keyfile: {json.dumps(str(kf))}, ecc: true}}')
+        kv = Path(r["output"]) if isinstance(r, dict) and "output" in r else None
+        check("lock with a keyfile and error correction", kv is not None and kv.exists(), r)
+        r = call(f'"vault_slots", {{path: {json.dumps(str(kv))}}}')
+        check("the vault says it needs a keyfile", r.get("slots", {}).get("keyfile") is True, r)
+        r = call(f'"open_vault", {{path: {json.dumps(str(kv))}, password: "a long password 1"}}')
+        check("without the keyfile it does not open", r.get("error") == "wrong_password", r)
+        r = call(f'"open_vault", {{path: {json.dumps(str(kv))}, password: "a long password 1", keyfile: {json.dumps(str(kf))}}}')
+        check("with the keyfile it opens, error correction on", r.get("ecc") is True and "entries" in r, r)
+        pub = call('"create_identity", {password: "key password 123"}')
+        check("my key is created", isinstance(pub, str) and pub.startswith("pv1"), pub)
+        r = call(f'"encrypt", {{paths: [{json.dumps(str(kv_src))}], password: "", suggestedName: "for-me", recipients: [{json.dumps(pub)}]}}')
+        fm = Path(r["output"]) if isinstance(r, dict) and "output" in r else None
+        check("lock for a public key without a password", fm is not None and fm.exists(), r)
+        r = call(f'"encrypt", {{paths: [{json.dumps(str(kv_src))}], password: "", suggestedName: "for-me-2", recipients: [{json.dumps(pub)}], deleteOriginals: true}}')
+        check("keys-only vault can't delete originals unchecked", r.get("error") == "delete_needs_password" and kv_src.exists(), r)
+        r = call(f'"open_vault", {{path: {json.dumps(str(fm))}, password: "key password 123", useIdentity: true}}')
+        check("a vault locked for my key opens with my key", "entries" in r, r)
+        r = call(f'"open_vault", {{path: {json.dumps(str(fm))}, password: "key password 123"}}')
+        check("its key's password is not a vault password", r.get("error") == "wrong_password", r)
+        r = call(f'"open_vault", {{path: {json.dumps(str(vault))}, password: {json.dumps(pw)}}}')
+        check("back to the main vault", "entries" in r, r)
 
         app.run("btnExtractAll", "extract all")
         root = work / "out" / vault.stem

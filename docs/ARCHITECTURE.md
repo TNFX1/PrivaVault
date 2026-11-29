@@ -43,7 +43,27 @@ the `Vault` (holding the key) is stored in `AppState.session` until locked.
 **Extract:** Rust opens the dialog → chunks are decrypted and authenticated one by one straight into
 an atomic output file. Extract-all creates a new folder and never overwrites.
 
+## Vault format v3 (2.6)
+
+Byte layout: module documentation of `crates/privavault-core/src/v3.rs`; rationale: `docs/SECURITY_AUDIT.md §3a`.
+
+| Part | Size | Notes |
+| --- | --- | --- |
+| Preamble | 30 B | (magic, version 3, ECC flag) × 3; read by majority, never error-coded |
+| Fixed header | 16 B | cipher id, chunk size, nonce prefix, flags (compression) |
+| Key slots | 1–8, then a 0 byte | type 1: password (scrypt params, keyfile flag, salt, wrapped file key); type 2: X25519 recipient |
+| Key check | 16 B | HMAC of preamble + fixed header under a key derived from the file key |
+| Chunks | (64 KiB + 16) each | AES-256-GCM STREAM, AAD = preamble[..10] ‖ fixed header (not the slots) |
+| Plaintext | — | `file data ‖ manifest JSON ‖ manifest length (u64)`; each entry: stored size + codec (none/deflate) |
+
+When the ECC flag is set, everything after the preamble is stored as Reed-Solomon blocks of 128 data +
+8 parity bytes (`ecc.rs`), repaired while reading. The plaintext length is not stored; it follows from the
+file length. Split vaults are still a plain byte split.
+
 ## Vault format v2
+
+v2 vaults are read and edited (an edited v2 vault is written as v3); new vaults are v3.
+
 
 See the module documentation in `crates/privavault-core/src/v2.rs` for the byte layout and
 `docs/SECURITY_AUDIT.md §3` for the cryptographic rationale. Summary:
@@ -56,7 +76,7 @@ See the module documentation in `crates/privavault-core/src/v2.rs` for the byte 
 
 Compatibility rules: readers reject unknown versions/algorithms and non-zero reserved bytes (so a future
 format change is an explicit version bump, never a silent downgrade). v1 files are read-only;
-PrivaVault 2 never writes v1.
+PrivaVault 2 never writes v1, and 2.6 and later never write v2.
 
 ## Threads & state
 

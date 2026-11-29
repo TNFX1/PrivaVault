@@ -69,6 +69,9 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="2.6.0" date="2026-11-29">
+      <description><p>Send a vault to someone without sharing a password (public keys), an optional keyfile, a passphrase generator, compression and optional error correction. New vault format 3.</p></description>
+    </release>
     <release version="2.5.3" date="2026-11-28">
       <description><p>Folder tree in the open vault, a tidier Lock files screen, wording fixes, and security updates of two libraries (cookie, url).</p></description>
     </release>

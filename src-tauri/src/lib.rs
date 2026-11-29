@@ -15,7 +15,9 @@ mod platform;
 mod settings;
 mod update;
 
-use privavault_core::{detect_format, EntryInfo, Format, Job, Progress, Vault};
+use privavault_core::{
+    detect_format, Credentials, EntryInfo, Format, Job, LockOptions, Progress, PublicKey, SlotInfo, Vault,
+};
 use serde::{Deserialize, Serialize};
 use settings::{Settings, Theme};
 use std::cell::Cell;
@@ -34,6 +36,36 @@ const RELEASES_URL: &str = "https://github.com/TNFX1/PrivaVault/releases";
 struct Session {
     path: PathBuf,
     vault: Vault,
+    /// The keyfile digest and/or my secret key it was opened with, reused when editing it.
+    keyfile: Option<privavault_core::kdf::Key>,
+    identity: Option<privavault_core::kdf::Key>,
+}
+
+const IDENTITY_FILE: &str = "identity.pvault";
+const IDENTITY_PUB: &str = "identity.pub";
+
+fn identity_path(app: &AppHandle) -> CmdResult<PathBuf> {
+    let dir = app.state::<AppState>().config_dir.clone().ok_or_else(|| err("internal", "no config folder"))?;
+    Ok(dir.join(IDENTITY_FILE))
+}
+
+/// My public key, if I have created or imported one.
+fn my_public_key(app: &AppHandle) -> Option<PublicKey> {
+    let dir = app.state::<AppState>().config_dir.clone()?;
+    let text = std::fs::read_to_string(dir.join(IDENTITY_PUB)).ok()?;
+    dir.join(IDENTITY_FILE).is_file().then(|| PublicKey::parse(&text).ok()).flatten()
+}
+
+fn load_my_identity(app: &AppHandle, password: &str) -> CmdResult<privavault_core::kdf::Key> {
+    let path = identity_path(app)?;
+    if !path.is_file() {
+        return Err(err("no_identity", "no key has been created"));
+    }
+    Ok(privavault_core::load_identity(&path, &Credentials::password_only(password))?)
+}
+
+fn keyfile_key(path: Option<&Path>) -> CmdResult<Option<privavault_core::kdf::Key>> {
+    path.map(privavault_core::keyfile_digest).transpose().map_err(Into::into)
 }
 
 struct AppState {
@@ -279,7 +311,7 @@ fn path_info(p: &Path) -> PathInfo {
     };
     let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let is_vault = !is_dir
-        && (matches!(detect_format(p), Ok(Format::V2))
+        && (matches!(detect_format(p), Ok(Format::V2 | Format::V3))
             || (settings::EXTENSIONS.contains(&ext.as_str()) && detect_format(p).is_ok()));
     PathInfo { path: p.to_path_buf(), name, is_dir, size, files, is_vault }
 }
@@ -364,6 +396,7 @@ fn vault_size(path: &Path) -> u64 {
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // one argument per Lock-screen option
 async fn encrypt(
     app: AppHandle,
     paths: Vec<PathBuf>,
@@ -372,8 +405,33 @@ async fn encrypt(
     delete_originals: Option<bool>,
     notes: Option<Vec<NoteIn>>,
     part_size: Option<u64>,
+    keyfile: Option<PathBuf>,
+    compress: Option<bool>,
+    ecc: Option<bool>,
+    recipients: Option<Vec<String>>,
+    include_me: Option<bool>,
 ) -> CmdResult<Option<EncryptResult>> {
     let password = Zeroizing::new(password);
+    let mut people = recipients
+        .unwrap_or_default()
+        .iter()
+        .filter(|r| !r.trim().is_empty())
+        .map(|r| PublicKey::parse(r))
+        .collect::<Result<Vec<_>, _>>()?;
+    if include_me.unwrap_or(false) {
+        if let Some(me) = my_public_key(&app) {
+            if !people.contains(&me) {
+                people.push(me);
+            }
+        }
+    }
+    if password.is_empty() && people.is_empty() {
+        return Err(err("invalid_params", "no way to open the vault"));
+    }
+    // Originals are deleted only after the new vault reopens and checks out, which needs its password.
+    if password.is_empty() && delete_originals.unwrap_or(false) {
+        return Err(err("delete_needs_password", "deleting the originals needs a vault password"));
+    }
     let notes = into_notes(notes);
     if paths.is_empty() && notes.is_empty() {
         return Err(err("empty_input", "nothing selected"));
@@ -391,11 +449,16 @@ async fn encrypt(
         let Some(out) = ask_save_path(app, &w, &name, dir, Some(("PrivaVault", ext.as_str())))? else {
             return Ok(None);
         };
-        let rep = privavault_core::create_vault_with_notes(&paths, &notes, &out, &password, kdf, job)?;
-        // Originals go only after the new vault reopens with this password and every byte checks out.
+        let mut creds = Credentials::password_only(&password);
+        creds.keyfile = keyfile_key(keyfile.as_deref())?;
+        let opts =
+            LockOptions { kdf, compress: compress.unwrap_or(true), ecc: ecc.unwrap_or(false), recipients: people };
+        let rep = privavault_core::create_vault_with_notes(&paths, &notes, &out, &creds, &opts, job)?;
+        // Originals go only after the new vault reopens and every byte checks out (refused above
+        // without a password).
         let delete = delete_originals.unwrap_or(false);
         if delete {
-            Vault::open(&rep.output, &password, job)?.verify(job)?;
+            Vault::open(&rep.output, &creds, job)?.verify(job)?;
         }
         // Splitting copies bytes unchanged, so the check above still holds for the parts.
         let parts = match part_size {
@@ -432,25 +495,68 @@ struct OpenResult {
     entries: Vec<EntryInfo>,
     /// More than 1 for a split vault, which is read-only.
     parts: usize,
+    slots: SlotInfo,
+    compressed: bool,
+    ecc: bool,
+}
+
+fn open_result(path: &Path, vault: &Vault) -> OpenResult {
+    let o = vault.options();
+    OpenResult {
+        name: privavault_core::paths::display_name(path),
+        size: vault_size(path),
+        parts: vault.part_count(),
+        format: vault.format(),
+        kdf: vault.kdf_description(),
+        entries: vault.entries().to_vec(),
+        path: path.to_path_buf(),
+        slots: vault.slot_info(),
+        compressed: o.compress,
+        ecc: o.ecc,
+    }
+}
+
+#[derive(Serialize)]
+struct VaultDoors {
+    slots: SlotInfo,
+    /// I have a key of my own to try on the vault's people's-key slots.
+    have_identity: bool,
+}
+
+/// Which ways into `path` exist, before asking for anything.
+#[tauri::command]
+async fn vault_slots(app: AppHandle, path: PathBuf) -> CmdResult<VaultDoors> {
+    let have_identity = my_public_key(&app).is_some();
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(VaultDoors { slots: privavault_core::slot_info(&path)?, have_identity })
+    })
+    .await
+    .map_err(|e| err("internal", e.to_string()))?
 }
 
 #[tauri::command]
-async fn open_vault(app: AppHandle, path: PathBuf, password: String) -> CmdResult<OpenResult> {
+async fn open_vault(
+    app: AppHandle,
+    path: PathBuf,
+    password: String,
+    keyfile: Option<PathBuf>,
+    use_identity: Option<bool>,
+) -> CmdResult<OpenResult> {
     let password = Zeroizing::new(password);
     run_job(&app, move |app, job| {
         let st = app.state::<AppState>();
         st.session.lock().unwrap().take(); // lock any previously open vault first
-        let vault = Vault::open(&path, &password, job)?;
-        let res = OpenResult {
-            name: privavault_core::paths::display_name(&path),
-            size: vault_size(&path),
-            parts: vault.part_count(),
-            format: vault.format(),
-            kdf: vault.kdf_description(),
-            entries: vault.entries().to_vec(),
-            path: path.clone(),
+                                           // With "open with my key", `password` is my key's password, not the vault's.
+        let creds = if use_identity.unwrap_or(false) {
+            Credentials::identity(load_my_identity(app, &password)?)
+        } else {
+            let mut c = Credentials::password_only(&password);
+            c.keyfile = keyfile_key(keyfile.as_deref())?;
+            c
         };
-        *st.session.lock().unwrap() = Some(Session { path, vault });
+        let vault = Vault::open(&path, &creds, job)?;
+        let res = open_result(&path, &vault);
+        *st.session.lock().unwrap() = Some(Session { path, vault, keyfile: creds.keyfile, identity: creds.identity });
         Ok(res)
     })
     .await
@@ -466,10 +572,12 @@ async fn lock_vault(app: AppHandle) {
     .await;
 }
 
-/// Add files to / remove entries from the open vault, or give it a new password. The vault is
-/// rewritten (fresh salt and nonce) next to itself and replaces the old file only when complete.
-/// `password` is the current one, checked first so a typo can't silently re-key the vault.
+/// Add files to / remove entries from the open vault, or give it a new password (and add or
+/// remove its keyfile). The vault is written next to itself and replaces the old file only when
+/// complete. `password` is the current one (my key's password if it was opened with my key),
+/// checked first so a typo can't silently re-key the vault.
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn edit_vault(
     app: AppHandle,
     password: String,
@@ -477,6 +585,8 @@ async fn edit_vault(
     remove: Vec<String>,
     add: Vec<PathBuf>,
     notes: Option<Vec<NoteIn>>,
+    new_keyfile: Option<PathBuf>,
+    remove_keyfile: Option<bool>,
 ) -> CmdResult<OpenResult> {
     let password = Zeroizing::new(password);
     let notes = into_notes(notes);
@@ -484,29 +594,55 @@ async fn edit_vault(
     let kdf = app.state::<AppState>().settings.lock().unwrap().strength.params();
     run_job(&app, move |app, job| {
         let st = app.state::<AppState>();
-        let path = st
+        let (path, keyfile, identity) = st
             .session
             .lock()
             .unwrap()
             .as_ref()
-            .map(|s| s.path.clone())
+            .map(|s| (s.path.clone(), s.keyfile.clone(), s.identity.is_some()))
             .ok_or_else(|| err("locked", "no vault is open"))?;
-        let mut source = Vault::open(&path, &password, job)?; // wrong password → WrongPassword, nothing written
-        let final_pw: &str = new_password.as_deref().map(|p| p.as_str()).unwrap_or(&password);
-        source.rewrite_with_notes(&path, final_pw, kdf, &remove, &add, &notes, job)?;
+        // Check the current credentials before writing anything.
+        let current = if identity {
+            Credentials::identity(load_my_identity(app, &password)?)
+        } else {
+            let mut c = Credentials::password_only(&password);
+            c.keyfile = keyfile;
+            c
+        };
+        let mut source = Vault::open(&path, &current, job)?; // wrong password → WrongPassword, nothing written
+        if identity && source.slot_info().password {
+            // Rewriting makes a new file key; without the vault's password its password slot would be lost.
+            return Err(err("needs_password", "open this vault with its password to change it"));
+        }
+        let mut target = current.clone();
+        target.identity = None;
+        if let Some(np) = &new_password {
+            target.password = np.clone();
+        }
+        if remove_keyfile.unwrap_or(false) {
+            target.keyfile = None;
+        }
+        if let Some(k) = &new_keyfile {
+            target.keyfile = Some(privavault_core::keyfile_digest(k)?);
+        }
+        let rekey = new_password.is_some() || new_keyfile.is_some() || remove_keyfile.unwrap_or(false);
+        if rekey && remove.is_empty() && add.is_empty() && notes.is_empty() {
+            source.change_password(&path, &target, kdf, job)?;
+        } else {
+            if identity && !rekey {
+                // Opened with my key and no password given: keep only the people's-key slots.
+                target.password = Zeroizing::new(String::new());
+            }
+            let opts = LockOptions { kdf, ..source.options() };
+            source.rewrite_with_notes(&path, &target, &opts, &remove, &add, &notes, job)?;
+        }
         drop(source);
         st.session.lock().unwrap().take();
-        let vault = Vault::open(&path, final_pw, job)?;
-        let res = OpenResult {
-            name: privavault_core::paths::display_name(&path),
-            size: vault_size(&path),
-            parts: vault.part_count(),
-            format: vault.format(),
-            kdf: vault.kdf_description(),
-            entries: vault.entries().to_vec(),
-            path: path.clone(),
-        };
-        *st.session.lock().unwrap() = Some(Session { path, vault });
+        let reopen = if target.password.is_empty() { current } else { target };
+        let vault = Vault::open(&path, &reopen, job)?;
+        let res = open_result(&path, &vault);
+        *st.session.lock().unwrap() =
+            Some(Session { path, vault, keyfile: reopen.keyfile.clone(), identity: reopen.identity.clone() });
         Ok(res)
     })
     .await
@@ -514,8 +650,118 @@ async fn edit_vault(
 
 /// Decrypt and authenticate the whole open vault without writing anything.
 #[tauri::command]
-async fn verify_vault(app: AppHandle) -> CmdResult<u64> {
+async fn verify_vault(app: AppHandle) -> CmdResult<privavault_core::VerifyReport> {
     run_job(&app, move |app, job| with_session(app, |s| Ok(s.vault.verify(job)?))).await
+}
+
+/// Write a copy of the open vault with the damage error correction found repaired.
+#[tauri::command]
+async fn save_repaired_copy(app: AppHandle) -> CmdResult<Option<PathBuf>> {
+    let w = window(&app)?;
+    let path = with_session(&app, |s| Ok(s.path.clone()))?;
+    let name = format!("{} (repaired)", privavault_core::paths::display_name(&path));
+    let dir = path.parent().map(Path::to_path_buf);
+    run_job(&app, move |app, job| {
+        let Some(out) = ask_save_path(app, &w, &name, dir, None)? else {
+            return Ok(None);
+        };
+        privavault_core::repair_copy(&path, &out, job)?;
+        *app.state::<AppState>().last_output.lock().unwrap() = Some(out.clone());
+        Ok(Some(out))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn pick_keyfile(app: AppHandle) -> CmdResult<Option<PathInfo>> {
+    let w = window(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app.dialog().file().set_parent(&w).blocking_pick_file();
+        Ok(picked.and_then(|p| to_path(p).ok()).map(|p| path_info(&p)))
+    })
+    .await
+    .map_err(|e| err("internal", e.to_string()))?
+}
+
+#[tauri::command]
+fn generate_passphrase() -> CmdResult<String> {
+    Ok(privavault_core::generate_passphrase(5)?.to_string())
+}
+
+/// My public key as text, or `None` if I have no key yet.
+#[tauri::command]
+fn identity_status(app: AppHandle) -> Option<String> {
+    my_public_key(&app).map(|k| k.to_string())
+}
+
+/// Create my key, protected by `password`. Refuses to replace an existing key.
+#[tauri::command]
+async fn create_identity(app: AppHandle, password: String) -> CmdResult<String> {
+    let password = Zeroizing::new(password);
+    let path = identity_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        if path.exists() {
+            return Err(err("identity_exists", "a key already exists"));
+        }
+        if let Some(dir) = path.parent() {
+            privavault_core::fsutil::create_private_dir_all(dir).map_err(|e| err("io", e.to_string()))?;
+        }
+        let (secret, public) = privavault_core::generate_identity()?;
+        privavault_core::save_identity(&path, &secret, &Credentials::password_only(&password))?;
+        privavault_core::fsutil::write_private_atomic(
+            &path.with_file_name(IDENTITY_PUB),
+            public.to_string().as_bytes(),
+        )?;
+        Ok(public.to_string())
+    })
+    .await
+    .map_err(|e| err("internal", e.to_string()))?
+}
+
+/// Save a copy of my key file (still protected by its password) where the user chooses.
+#[tauri::command]
+async fn export_identity(app: AppHandle) -> CmdResult<Option<PathBuf>> {
+    let w = window(&app)?;
+    let src = identity_path(&app)?;
+    run_job(&app, move |app, _job| {
+        if !src.is_file() {
+            return Err(err("no_identity", "no key has been created"));
+        }
+        let Some(out) = ask_save_path(app, &w, "privavault-key.pvault", None, Some(("PrivaVault", "pvault")))? else {
+            return Ok(None);
+        };
+        let bytes = std::fs::read(&src).map_err(|e| err("io", e.to_string()))?;
+        privavault_core::fsutil::write_private_atomic(&out, &bytes)?;
+        Ok(Some(out))
+    })
+    .await
+}
+
+/// Use a key file saved earlier (asks for it with a dialog); `password` must open it.
+#[tauri::command]
+async fn import_identity(app: AppHandle, password: String) -> CmdResult<Option<String>> {
+    let password = Zeroizing::new(password);
+    let w = window(&app)?;
+    let dest = identity_path(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(src) = app.dialog().file().set_parent(&w).blocking_pick_file().and_then(|p| to_path(p).ok()) else {
+            return Ok(None);
+        };
+        let secret = privavault_core::load_identity(&src, &Credentials::password_only(&password))?;
+        let public = privavault_core::public_of(&secret);
+        if let Some(dir) = dest.parent() {
+            privavault_core::fsutil::create_private_dir_all(dir).map_err(|e| err("io", e.to_string()))?;
+        }
+        let bytes = std::fs::read(&src).map_err(|e| err("io", e.to_string()))?;
+        privavault_core::fsutil::write_private_atomic(&dest, &bytes)?;
+        privavault_core::fsutil::write_private_atomic(
+            &dest.with_file_name(IDENTITY_PUB),
+            public.to_string().as_bytes(),
+        )?;
+        Ok(Some(public.to_string()))
+    })
+    .await
+    .map_err(|e| err("internal", e.to_string()))?
 }
 
 const PREVIEW_MAX: u64 = 25 * 1024 * 1024;
@@ -782,6 +1028,14 @@ pub fn run() {
             lock_vault,
             edit_vault,
             verify_vault,
+            save_repaired_copy,
+            pick_keyfile,
+            generate_passphrase,
+            vault_slots,
+            identity_status,
+            create_identity,
+            export_identity,
+            import_identity,
             preview_entry,
             extract_entry,
             extract_all,

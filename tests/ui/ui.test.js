@@ -107,3 +107,23 @@ test("vault folder tree: order, stand-in folders, collapsing", () => {
   assert.equal(rows[3].entry, entries[1]);
   assert.deepEqual(tree(entries, new Set(["Photos", "Tax"])).map((r) => r.path), ["Photos", "Tax", "Tax 2", "Tax 2/x", "b.txt"]);
 });
+
+test("2.6 options exist on the Lock, Open and Settings screens", () => {
+  const html = read("index.html");
+  for (const id of ["btnGenPw", "encCompress", "encEcc", "encUseKeyfile", "encKeyfileRow", "btnPickKeyfile",
+    "encPeople", "encIncludeMe", "openKeyfileRow", "btnOpenKeyfile", "openUseKey", "btnRepair",
+    "formatNote", "idSection", "idPublic", "btnCreateId", "btnCopyId", "btnExportId", "btnImportId", "ppKeyfileRow"]) {
+    assert.match(html, new RegExp(`id="${id}"`), id);
+  }
+  assert.match(html, /<input type="checkbox" id="encCompress" checked>/, "compression on by default");
+  assert.doesNotMatch(html, /id="encEcc" checked/, "error correction off by default");
+  assert.doesNotMatch(html, /id="encUseKeyfile" checked/, "keyfile off by default");
+  assert.match(html, /<div class="keyfile-row" id="encKeyfileRow" hidden>/, "keyfile picker hidden until chosen");
+});
+
+test("app-side error codes have messages", () => {
+  const { en } = loadI18n();
+  const rs = fs.readFileSync(path.join(UI, "..", "src-tauri/src/lib.rs"), "utf8");
+  const codes = new Set([...rs.matchAll(/err\("([a-z_]+)"/g)].map((m) => m[1]));
+  for (const c of codes) assert.ok(`err.${c}` in en, `err.${c}`);
+});

@@ -21,6 +21,11 @@ const state = {
   lastActivity: Date.now(),
   updateUrl: null,
   collapsed: new Set(),
+  encKeyfile: null, // { path, name } picked on the Lock screen
+  openKeyfile: null,
+  ppKeyfile: null,
+  doors: null, // ways into the picked vault: { slots: { password, keyfile, recipients }, have_identity }
+  identity: null, // my public key text, or null
 };
 
 // ---------------------------------------------------------------- i18n & formatting
@@ -120,6 +125,7 @@ function showMsg(el, text, ok = false) {
 function errText(e) {
   const code = e && typeof e === "object" && e.code ? e.code : "generic";
   const key = `err.${code}`;
+  if (code === "invalid_params" && /public key/.test(e.detail || "")) return t("err.bad_public_key");
   const msg = window.I18N.en[key] ? t(key) : t("err.generic");
   if (e && e.detail) console.warn(`[${code}]`, e.detail); // technical detail; never contains secrets
   return msg;
@@ -274,14 +280,39 @@ function suggestedName() {
   return `vault-${new Date().toISOString().slice(0, 10)}`;
 }
 
+function peopleKeys() {
+  return $("encPeople").value.split(/\s+/).map((k) => k.trim()).filter(Boolean);
+}
+
+async function generatePassword() {
+  try {
+    const pw = await invoke("generate_passphrase");
+    for (const id of ["encPw", "encPw2"]) { $(id).value = pw; $(id).type = "text"; }
+    $("genNote").hidden = false;
+    updateMeter();
+  } catch (e) {
+    showMsg($("encMsg"), errText(e));
+  }
+}
+
+async function pickKeyfile(slot, nameEl) {
+  const info = await invoke("pick_keyfile").catch(() => null);
+  if (!info) return;
+  state[slot] = info;
+  $(nameEl).textContent = info.name;
+}
+
 async function startEncrypt(ev) {
   ev.preventDefault();
   const msg = $("encMsg");
   const pw = $("encPw").value, pw2 = $("encPw2").value;
+  const people = peopleKeys();
   if (!state.selection.length) return showMsg(msg, t("err.empty_input"));
-  if (!pw) return showMsg(msg, t("err.no_password"));
-  if (pw.length < 8) { shake($("encPwForm")); return showMsg(msg, t("err.weak")); }
+  // With people's keys the password is optional.
+  if (!pw && !people.length) return showMsg(msg, t("err.no_password"));
+  if (pw && pw.length < 8) { shake($("encPwForm")); return showMsg(msg, t("err.weak")); }
   if (pw !== pw2) { shake($("encPwForm")); return showMsg(msg, t("err.mismatch")); }
+  if ($("encUseKeyfile").checked && !state.encKeyfile) return showMsg(msg, t("err.no_keyfile"));
   showMsg(msg, "");
   try {
     const split = $("encSplit").value;
@@ -290,9 +321,16 @@ async function startEncrypt(ev) {
       notes: state.selection.filter((s) => s.note).map((s) => ({ name: s.name, text: s.text })),
       password: pw, suggestedName: suggestedName(), deleteOriginals: $("encDelete").checked,
       partSize: split ? Number(split) : null,
+      keyfile: $("encUseKeyfile").checked ? state.encKeyfile.path : null,
+      compress: $("encCompress").checked,
+      ecc: $("encEcc").checked,
+      recipients: people,
+      includeMe: !$("encIncludeMeRow").hidden && $("encIncludeMe").checked,
     }));
     if (!res) return; // dialog dismissed
-    $("encPw").value = $("encPw2").value = "";
+    for (const id of ["encPw", "encPw2"]) { $(id).value = ""; $(id).type = "password"; }
+    $("genNote").hidden = true;
+    $("encPeople").value = "";
     updateMeter();
     state.selection = [];
     renderSelection();
@@ -406,6 +444,28 @@ function setPicked(info) {
   $("pickedMeta").textContent = `${fmtBytes(info.size)} · ${info.path.slice(0, info.path.length - info.name.length).replace(/[\\/]$/, "") || info.path}`;
   $("openDrop").classList.add("has");
   $("openPw").focus();
+  state.openKeyfile = null;
+  $("openKeyfileName").textContent = "";
+  state.doors = null;
+  updateOpenMode();
+  invoke("vault_slots", { path: info.path }).then((d) => {
+    if (state.picked !== info) return;
+    state.doors = d;
+    const keysOnly = !d.slots.password && d.slots.recipients > 0;
+    $("openUseKey").checked = keysOnly;
+    $("openUseKey").disabled = keysOnly;
+    updateOpenMode();
+    if (keysOnly && !d.have_identity) showMsg($("openMsg"), t("err.no_identity"));
+  }).catch(() => {});
+}
+
+/** Show the keyfile picker / "open with my key" switch the picked vault needs. */
+function updateOpenMode() {
+  const d = state.doors;
+  const useKey = !!d && $("openUseKey").checked;
+  $("openUseKeyRow").hidden = !(d && d.slots.recipients > 0 && d.have_identity);
+  $("openKeyfileRow").hidden = !(d && d.slots.keyfile) || useKey;
+  document.querySelector('label[for="openPw"]').textContent = t(useKey ? "vault.keyPw" : "open.password");
 }
 
 async function unlock(ev) {
@@ -414,10 +474,17 @@ async function unlock(ev) {
   if (!state.picked) return showMsg(msg, t("err.no_vault"));
   const pw = $("openPw").value;
   if (!pw) return showMsg(msg, t("err.no_password"));
+  const useKey = !$("openUseKeyRow").hidden && $("openUseKey").checked;
+  if (!useKey && state.doors?.slots.keyfile && !state.openKeyfile) return showMsg(msg, t("open.needsKeyfile"));
   try {
-    const res = await runOp(() => invoke("open_vault", { path: state.picked.path, password: pw }));
+    const res = await runOp(() => invoke("open_vault", {
+      path: state.picked.path, password: pw,
+      keyfile: !useKey && state.openKeyfile ? state.openKeyfile.path : null, useIdentity: useKey,
+    }));
     $("openPw").value = "";
+    res.openedWithKey = useKey;
     state.vault = res;
+    $("btnRepair").hidden = true;
     // Big vaults open folded so the first screen stays readable.
     state.collapsed = new Set(res.entries.length > 50 ? PVUtil.tree(res.entries, new Set()).filter((r) => r.entry.is_dir).map((r) => r.path) : []);
     state.lastActivity = Date.now();
@@ -446,6 +513,7 @@ function renderVault() {
   $("vaultName").textContent = v.name;
   $("vaultMeta").textContent = t("vault.meta", { format: t(`fmt.${v.format}`), size: fmtBytes(v.size), kdf: v.kdf });
   $("legacyNote").hidden = v.format !== "v1";
+  $("formatNote").hidden = v.format === "v3";
   const split = v.parts > 1;
   $("splitNote").hidden = !split;
   $("splitNote").textContent = split ? t("vault.split", { n: v.parts }) : "";
@@ -602,6 +670,12 @@ function askPassword({ title, body, change = false }) {
   $("ppBody").textContent = body;
   $("ppNewFields").hidden = !change;
   for (const id of ["ppPw", "ppNew", "ppNew2"]) $(id).value = "";
+  const hadKeyfile = !!state.vault?.slots?.keyfile;
+  document.querySelector('label[for="ppPw"]').textContent = t(state.vault?.openedWithKey ? "vault.keyPw" : "vault.currentPw");
+  $("ppUseKeyfile").checked = hadKeyfile;
+  $("ppKeyfileRow").hidden = !hadKeyfile;
+  state.ppKeyfile = null;
+  $("ppKeyfileName").textContent = "";
   showMsg($("ppMsg"), "");
   dlg.showModal();
   $("ppPw").focus();
@@ -622,7 +696,13 @@ function askPassword({ title, body, change = false }) {
         const next = $("ppNew").value;
         if (next.length < 8) return showMsg($("ppMsg"), t("err.weak"));
         if (next !== $("ppNew2").value) return showMsg($("ppMsg"), t("err.mismatch"));
-        return done({ password, newPassword: next });
+        const useKeyfile = $("ppUseKeyfile").checked;
+        if (useKeyfile && !hadKeyfile && !state.ppKeyfile) return showMsg($("ppMsg"), t("err.no_keyfile"));
+        return done({
+          password, newPassword: next,
+          newKeyfile: useKeyfile && state.ppKeyfile ? state.ppKeyfile.path : null,
+          removeKeyfile: hadKeyfile && !useKeyfile,
+        });
       }
       done({ password, newPassword: null });
     };
@@ -633,7 +713,8 @@ async function editVault(args, okText) {
   state.lastActivity = Date.now();
   showMsg($("vaultMsg"), "");
   try {
-    const res = await runOp(() => invoke("edit_vault", { remove: [], add: [], notes: [], newPassword: null, ...args }));
+    const res = await runOp(() => invoke("edit_vault", { remove: [], add: [], notes: [], newPassword: null, newKeyfile: null, removeKeyfile: false, ...args }));
+    res.openedWithKey = state.vault?.openedWithKey && !args.newPassword;
     state.vault = res;
     renderVault();
     showMsg($("vaultMsg"), okText, true);
@@ -659,12 +740,81 @@ async function changePassword() {
   if (answer) await editVault(answer, t("vault.pwChanged"));
 }
 
+async function saveRepairedCopy() {
+  try {
+    const out = await runOp(() => invoke("save_repaired_copy"));
+    if (out) showMsg($("vaultMsg"), t("vault.repairSaved"), true);
+  } catch (e) {
+    showMsg($("vaultMsg"), errText(e));
+  }
+}
+
+// ---------------------------------------------------------------- my key
+async function loadIdentity() {
+  state.identity = await invoke("identity_status").catch(() => null);
+  renderIdentity();
+}
+
+function renderIdentity() {
+  $("idHave").hidden = !state.identity;
+  $("idNone").hidden = !!state.identity;
+  $("idPublic").textContent = state.identity || "";
+  $("encIncludeMeRow").hidden = !state.identity;
+}
+
+async function createIdentity() {
+  const pw = $("idPw").value;
+  if (pw.length < 8) return showMsg($("idMsg"), t("err.weak"));
+  if (pw !== $("idPw2").value) return showMsg($("idMsg"), t("err.mismatch"));
+  try {
+    state.identity = await invoke("create_identity", { password: pw });
+    $("idPw").value = $("idPw2").value = "";
+    renderIdentity();
+    showMsg($("idMsg"), t("id.created"), true);
+  } catch (e) {
+    showMsg($("idMsg"), errText(e));
+  }
+}
+
+async function importIdentity() {
+  const pw = $("idPw").value;
+  if (!pw) return showMsg($("idMsg"), t("err.no_password"));
+  try {
+    const key = await invoke("import_identity", { password: pw });
+    if (!key) return;
+    state.identity = key;
+    $("idPw").value = $("idPw2").value = "";
+    renderIdentity();
+    showMsg($("idMsg"), t("id.imported"), true);
+  } catch (e) {
+    showMsg($("idMsg"), errText(e));
+  }
+}
+
+async function copyIdentity() {
+  try {
+    await navigator.clipboard.writeText(state.identity);
+    showMsg($("idMsg"), t("id.copied"), true);
+  } catch {
+    window.getSelection().selectAllChildren($("idPublic")); // the user can copy the selection
+  }
+}
+
+async function exportIdentity() {
+  try {
+    if (await runOp(() => invoke("export_identity"))) showMsg($("idMsg"), t("id.exported"), true);
+  } catch (e) {
+    showMsg($("idMsg"), errText(e));
+  }
+}
+
 async function verifyVault() {
   state.lastActivity = Date.now();
   showMsg($("vaultMsg"), "");
   try {
-    const bytes = await runOp(() => invoke("verify_vault"));
-    showMsg($("vaultMsg"), t("vault.verified", { size: fmtBytes(bytes) }), true);
+    const r = await runOp(() => invoke("verify_vault"));
+    $("btnRepair").hidden = r.repaired === 0;
+    showMsg($("vaultMsg"), r.repaired ? t("vault.repaired", { size: fmtBytes(r.bytes), n: r.repaired }) : t("vault.verified", { size: fmtBytes(r.bytes) }), true);
   } catch (e) {
     showMsg($("vaultMsg"), errText(e));
   }
@@ -906,7 +1056,22 @@ function wire() {
   $("vaultReveal").addEventListener("click", () => invoke("reveal_output").catch(() => {}));
 
   $("btnCancel").addEventListener("click", () => invoke("cancel"));
-  $("settingsForm").addEventListener("change", saveSettingsFromForm);
+  $("settingsForm").addEventListener("change", (e) => { if (!e.target.closest("#idSection")) saveSettingsFromForm(); });
+  $("btnGenPw").addEventListener("click", generatePassword);
+  $("encUseKeyfile").addEventListener("change", () => {
+    $("encKeyfileRow").hidden = !$("encUseKeyfile").checked;
+    if (!$("encUseKeyfile").checked) { state.encKeyfile = null; $("encKeyfileName").textContent = ""; }
+  });
+  $("btnPickKeyfile").addEventListener("click", () => pickKeyfile("encKeyfile", "encKeyfileName"));
+  $("btnOpenKeyfile").addEventListener("click", () => pickKeyfile("openKeyfile", "openKeyfileName"));
+  $("openUseKey").addEventListener("change", updateOpenMode);
+  $("ppUseKeyfile").addEventListener("change", () => { $("ppKeyfileRow").hidden = !$("ppUseKeyfile").checked; });
+  $("btnPpKeyfile").addEventListener("click", () => pickKeyfile("ppKeyfile", "ppKeyfileName"));
+  $("btnRepair").addEventListener("click", saveRepairedCopy);
+  $("btnCreateId").addEventListener("click", createIdentity);
+  $("btnImportId").addEventListener("click", importIdentity);
+  $("btnCopyId").addEventListener("click", copyIdentity);
+  $("btnExportId").addEventListener("click", exportIdentity);
   $("settingsForm").addEventListener("submit", (e) => e.preventDefault());
   $("btnReleases").addEventListener("click", () => invoke("open_releases", { url: null }));
   $("updateOpen").addEventListener("click", () =>
@@ -968,6 +1133,7 @@ async function init() {
   applyTheme();
   applyI18n();
   fillSettings();
+  loadIdentity();
   showView("encrypt");
 
   await listen("progress", (e) => { if (state.busy) setProgress(e.payload); });

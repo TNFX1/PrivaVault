@@ -27,11 +27,13 @@ fn main() {
     let vault = dir.path().join("v.pvault");
     let fast = ScryptParams { log_n: 14, r: 8, p: 1 };
     let t = Instant::now();
-    create_vault(std::slice::from_ref(&input), &vault, "password", fast, &Job::none()).unwrap();
+    let creds = privavault_core::Credentials::password_only("password");
+    let opts = privavault_core::LockOptions { kdf: fast, ..Default::default() };
+    create_vault(std::slice::from_ref(&input), &vault, &creds, &opts, &Job::none()).unwrap();
     let s = t.elapsed().as_secs_f64();
     println!("encrypt {mib} MiB: {s:.2} s = {:.0} MiB/s", mib as f64 / s);
 
-    let mut v = Vault::open(&vault, "password", &Job::none()).unwrap();
+    let mut v = Vault::open(&vault, &creds, &Job::none()).unwrap();
     let t = Instant::now();
     v.extract_all(dir.path(), "out", &Job::none()).unwrap();
     let s = t.elapsed().as_secs_f64();

@@ -28,9 +28,9 @@ fn notes_are_stored_as_text_files_next_to_files() {
     fs::write(&f, b"jpeg").unwrap();
     let out = d.path().join("v.pvault");
     let notes = [note("Alışveriş", "süt\nekmek\n"), note("plan.txt", "")];
-    create_vault_with_notes(&[f], &notes, &out, "pw", FAST, &Job::none()).unwrap();
+    create_vault_with_notes(&[f], &notes, &out, &c("pw"), &o(FAST), &Job::none()).unwrap();
 
-    let mut v = Vault::open(&out, "pw", &Job::none()).unwrap();
+    let mut v = Vault::open(&out, &c("pw"), &Job::none()).unwrap();
     assert_eq!(paths(&v), ["Alışveriş.txt", "photo.jpg", "plan.txt"]);
     assert_eq!(read(&mut v, "Alışveriş.txt"), "süt\nekmek\n");
     assert_eq!(read(&mut v, "plan.txt"), "");
@@ -40,8 +40,8 @@ fn notes_are_stored_as_text_files_next_to_files() {
 fn a_vault_can_hold_only_a_note() {
     let d = tempfile::tempdir().unwrap();
     let out = d.path().join("v.pvault");
-    create_vault_with_notes(&[], &[note("kodlar", "1234-5678")], &out, "pw", FAST, &Job::none()).unwrap();
-    let mut v = Vault::open(&out, "pw", &Job::none()).unwrap();
+    create_vault_with_notes(&[], &[note("kodlar", "1234-5678")], &out, &c("pw"), &o(FAST), &Job::none()).unwrap();
+    let mut v = Vault::open(&out, &c("pw"), &Job::none()).unwrap();
     assert_eq!(read(&mut v, "kodlar.txt"), "1234-5678");
 }
 
@@ -51,22 +51,22 @@ fn editing_a_note_replaces_it_and_clashing_names_get_a_suffix() {
     let f = d.path().join("notes.txt");
     fs::write(&f, b"file on disk").unwrap();
     let out = d.path().join("v.pvault");
-    create_vault_with_notes(&[f], &[note("notes", "typed")], &out, "pw", FAST, &Job::none()).unwrap();
-    let mut v = Vault::open(&out, "pw", &Job::none()).unwrap();
+    create_vault_with_notes(&[f], &[note("notes", "typed")], &out, &c("pw"), &o(FAST), &Job::none()).unwrap();
+    let mut v = Vault::open(&out, &c("pw"), &Job::none()).unwrap();
     assert_eq!(paths(&v), ["notes (2).txt", "notes.txt"]);
 
     // Save an edited note: remove the old entry, add the new text under the same name
     v.rewrite_with_notes(
         &out,
-        "pw",
-        FAST,
+        &c("pw"),
+        &o(FAST),
         &["notes (2).txt".into()],
         &[],
         &[note("notes (2).txt", "edited")],
         &Job::none(),
     )
     .unwrap();
-    let mut v = Vault::open(&out, "pw", &Job::none()).unwrap();
+    let mut v = Vault::open(&out, &c("pw"), &Job::none()).unwrap();
     assert_eq!(paths(&v), ["notes (2).txt", "notes.txt"]);
     assert_eq!(read(&mut v, "notes (2).txt"), "edited");
     assert_eq!(read(&mut v, "notes.txt"), "file on disk");
@@ -77,11 +77,20 @@ fn note_names_cannot_leave_the_vault_root() {
     let d = tempfile::tempdir().unwrap();
     let out = d.path().join("v.pvault");
     let notes = [note("../../etc/passwd", "x"), note("a\\b", "y"), note("   ", "z")];
-    create_vault_with_notes(&[], &notes, &out, "pw", FAST, &Job::none()).unwrap();
-    let v = Vault::open(&out, "pw", &Job::none()).unwrap();
+    create_vault_with_notes(&[], &notes, &out, &c("pw"), &o(FAST), &Job::none()).unwrap();
+    let v = Vault::open(&out, &c("pw"), &Job::none()).unwrap();
     for e in v.entries() {
         assert!(!e.path.contains('/') && !e.path.contains('\\') && !e.unsafe_path, "{}", e.path);
         assert!(e.path.ends_with(".txt"), "{}", e.path);
     }
     assert_eq!(v.entries().len(), 3);
+}
+
+fn c(pw: &str) -> privavault_core::Credentials {
+    privavault_core::Credentials::password_only(pw)
+}
+
+#[allow(dead_code)]
+fn o(kdf: privavault_core::ScryptParams) -> privavault_core::LockOptions {
+    privavault_core::LockOptions { kdf, ..Default::default() }
 }

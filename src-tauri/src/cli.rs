@@ -6,16 +6,22 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
-use privavault_core::{create_vault, Job, Progress, Strength, Vault};
+use privavault_core::{create_vault, Credentials, Job, LockOptions, Progress, PublicKey, Strength, Vault};
 use zeroize::Zeroizing;
 
 const USAGE: &str = "\
 Usage:
-  privavault lock <file or folder>... [-o OUT.pvault] [--strength standard|high|maximum] [--split SIZE] [--force]
+  privavault lock <file or folder>... [-o OUT.pvault] [--strength standard|high|maximum] [--split SIZE]
+                  [--keyfile FILE] [--to PUBLIC_KEY]... [--no-compress] [--ecc] [--force]
   privavault open <vault.pvault> [-d DIR]     extract everything into a new folder in DIR (default: .)
   privavault list <vault.pvault>              show the files inside
   privavault check <vault.pvault>             decrypt and verify every byte, write nothing
+  (open, list and check take --keyfile FILE for vaults locked with one)
   privavault                                  start the app
+
+--keyfile adds a second factor: the vault then opens only with the password and that exact file.
+--to locks it for someone's PrivaVault public key (pv1…) as well; with --to the password may be empty.
+--ecc adds error correction (about 6 % larger) so small damage, e.g. on old USB sticks, is repaired.
 
 --split cuts the vault into OUT.pvault.001, .002, … of at most SIZE (e.g. 25M, 2G; K/M/G are
 powers of 1024). Open or check a split vault by naming any of its parts.
@@ -83,7 +89,16 @@ fn one_vault<'a>(pos: &[&'a str]) -> Result<&'a Path, String> {
 }
 
 fn lock(args: &[String]) -> CliResult {
-    let (pos, opts) = parse(args, &["-o", "--output", "--strength", "--split"], &["--force", "-f"])?;
+    let (pos, opts) = parse(
+        args,
+        &["-o", "--output", "--strength", "--split", "--keyfile", "--to"],
+        &["--force", "-f", "--no-compress", "--ecc"],
+    )?;
+    let recipients = opts
+        .iter()
+        .filter(|(k, _)| *k == "--to")
+        .map(|(_, v)| PublicKey::parse(v).map_err(|e| e.to_string()))
+        .collect::<Result<Vec<_>, String>>()?;
     let split = opt(&opts, &["--split"]).map(parse_size).transpose()?;
     if pos.is_empty() {
         return Err(format!("nothing to lock\n\n{USAGE}"));
@@ -106,14 +121,27 @@ fn lock(args: &[String]) -> CliResult {
     if split.is_some() && privavault_core::part_paths(&PathBuf::from(format!("{}.001", output.display()))).is_some() {
         return Err(format!("{}.001 already exists; remove the old parts first", output.display()));
     }
-    let password = read_password("Password: ")?;
-    if password.chars().count() < 8 {
+    let password = read_password(if recipients.is_empty() {
+        "Password: "
+    } else {
+        "Password (empty: only the --to keys open it): "
+    })?;
+    // Empty is allowed only when --to keys can open the vault.
+    if (recipients.is_empty() || !password.is_empty()) && password.chars().count() < 8 {
         return Err("the password must be at least 8 characters".into());
     }
-    if io::stdin().is_terminal() && *read_password("Repeat password: ")? != *password {
+    if !password.is_empty() && io::stdin().is_terminal() && *read_password("Repeat password: ")? != *password {
         return Err("the passwords do not match".into());
     }
-    let rep = run_job(|job| create_vault(&inputs, &output, &password, strength.params(), job))?;
+    let mut creds = Credentials::password_only(&password);
+    creds.keyfile = keyfile(&opts)?;
+    let lock_opts = LockOptions {
+        kdf: strength.params(),
+        compress: opt(&opts, &["--no-compress"]).is_none(),
+        ecc: opt(&opts, &["--ecc"]).is_some(),
+        recipients,
+    };
+    let rep = run_job(|job| create_vault(&inputs, &output, &creds, &lock_opts, job))?;
     match split {
         Some(part) => {
             let parts = run_job(|job| privavault_core::split_vault(&rep.output, part, job))?;
@@ -151,16 +179,24 @@ fn default_output(first: &Path) -> Result<PathBuf, String> {
     Ok(PathBuf::from(name))
 }
 
-fn open_vault(path: &Path) -> Result<Vault, String> {
+fn keyfile(opts: &[(&str, &str)]) -> Result<Option<privavault_core::kdf::Key>, String> {
+    opt(opts, &["--keyfile"])
+        .map(|k| privavault_core::keyfile_digest(Path::new(k)).map_err(|e| e.to_string()))
+        .transpose()
+}
+
+fn open_vault(path: &Path, opts: &[(&str, &str)]) -> Result<Vault, String> {
     let password = read_password("Password: ")?;
-    run_job(|job| Vault::open(path, &password, job))
+    let mut creds = Credentials::password_only(&password);
+    creds.keyfile = keyfile(opts)?;
+    run_job(|job| Vault::open(path, &creds, job))
 }
 
 fn open(args: &[String]) -> CliResult {
-    let (pos, opts) = parse(args, &["-d", "--dir"], &[])?;
+    let (pos, opts) = parse(args, &["-d", "--dir", "--keyfile"], &[])?;
     let path = one_vault(&pos)?;
     let parent = PathBuf::from(opt(&opts, &["-d", "--dir"]).unwrap_or("."));
-    let mut vault = open_vault(path)?;
+    let mut vault = open_vault(path, &opts)?;
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "vault".into());
     let rep = run_job(|job| vault.extract_all(&parent, &stem, job))?;
     println!(
@@ -177,8 +213,8 @@ fn open(args: &[String]) -> CliResult {
 }
 
 fn list(args: &[String]) -> CliResult {
-    let (pos, _) = parse(args, &[], &[])?;
-    let vault = open_vault(one_vault(&pos)?)?;
+    let (pos, opts) = parse(args, &["--keyfile"], &[])?;
+    let vault = open_vault(one_vault(&pos)?, &opts)?;
     for e in vault.entries() {
         // Names come from the vault: print them escaped so control characters can't drive the terminal.
         let name = format!("{:?}", e.path);
@@ -193,15 +229,18 @@ fn list(args: &[String]) -> CliResult {
 }
 
 fn check(args: &[String]) -> CliResult {
-    let (pos, _) = parse(args, &[], &[])?;
-    let mut vault = open_vault(one_vault(&pos)?)?;
-    let bytes = run_job(|job| vault.verify(job))?;
+    let (pos, opts) = parse(args, &["--keyfile"], &[])?;
+    let mut vault = open_vault(one_vault(&pos)?, &opts)?;
+    let rep = run_job(|job| vault.verify(job))?;
     println!(
         "OK: {} files, {} verified ({})",
         vault.entries().iter().filter(|e| !e.is_dir).count(),
-        size(bytes),
+        size(rep.bytes),
         vault.kdf_description()
     );
+    if rep.repaired > 0 {
+        println!("{} damaged bytes were repaired while reading; save a repaired copy from the app.", rep.repaired);
+    }
     Ok(())
 }
 
@@ -321,6 +360,15 @@ mod tests {
         assert!(opt(&opts, &["--force"]).is_some());
         assert!(parse(&s(&["-o"]), &["-o"], &[]).is_err());
         assert!(parse(&s(&["--nope"]), &[], &[]).is_err());
+    }
+
+    #[test]
+    fn keyfile_and_recipient_options() {
+        assert!(parse(&s(&["a", "--keyfile"]), &["--keyfile"], &[]).is_err(), "--keyfile needs a value");
+        let a = s(&["a", "--to", "x", "--to", "y", "--ecc"]);
+        let (_, opts) = parse(&a, &["--to"], &["--ecc"]).unwrap();
+        assert_eq!(opts.iter().filter(|(k, _)| *k == "--to").count(), 2);
+        assert!(lock(&s(&["a", "--to", "pv1nope"])).unwrap_err().contains("public key"));
     }
 
     #[test]

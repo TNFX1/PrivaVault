@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.6.0 — 2026-11-29
+
+New vault format (3). Vaults made by 2.6 don't open in older versions; every older vault still opens,
+and one you change is saved in the new format (the app says so first).
+
+- **Send a vault without sharing a password.** Settings → *My key* creates your key (protected by its own
+  password) and shows your public key to send to people. On the Lock screen, paste people's public keys:
+  each of them opens the vault with their own key. The password becomes optional; *I can open it too*
+  adds your own key. A vault can have a password and keys at the same time.
+- **Keyfile (optional).** *Use a keyfile too* locks the vault to the password **and** one file of your
+  choice. Without that exact file it doesn't open. Off unless you turn it on.
+- **Passphrase generator.** *Generate* on the Lock screen fills in five random words
+  (EFF wordlist, about 64 bits).
+- **Compression.** Files are compressed before they are encrypted (on by default; photos and videos that
+  don't shrink are stored as they are). Single files still open and preview without unpacking the rest.
+- **Protect against damage.** Optional error correction (about 6 % larger) repairs small damage, e.g. on an
+  old USB stick. *Check vault* reports repairs and offers *Save a repaired copy…*.
+- Changing a password no longer re-encrypts the whole vault, only its key slots.
+- Command line: `--keyfile`, `--to PUBLIC_KEY`, `--no-compress`, `--ecc`.
+
 ## 2.5.3 — 2026-11-28
 
 Same as 2.5.2, which was never published: the release build stopped because two libraries (cookie, url) had new security advisories. Both are updated.

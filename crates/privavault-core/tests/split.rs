@@ -15,7 +15,8 @@ fn make_vault(dir: &std::path::Path) -> (std::path::PathBuf, Vec<u8>) {
     let input = dir.join("data.bin");
     fs::write(&input, &data).unwrap();
     let out = dir.join("v.pvault");
-    create_vault(&[input], &out, "correct horse", FAST, &Job::none()).unwrap();
+    let opts = privavault_core::LockOptions { compress: false, ..o(FAST) }; // keep it big enough to split
+    create_vault(&[input], &out, &c("correct horse"), &opts, &Job::none()).unwrap();
     (out, data)
 }
 
@@ -34,7 +35,7 @@ fn split_vault_opens_from_any_part_and_matches_the_original() {
 
     for start in [&parts[0], &parts[1], parts.last().unwrap()] {
         assert_eq!(part_paths(start).as_deref(), Some(&parts[..]));
-        let mut v = Vault::open(start, "correct horse", &Job::none()).unwrap();
+        let mut v = Vault::open(start, &c("correct horse"), &Job::none()).unwrap();
         let i = v.entries().iter().position(|e| e.path == "data.bin").unwrap();
         assert_eq!(&*v.read_entry(i, u64::MAX, &Job::none()).unwrap(), &data[..]);
         assert!(v.verify(&Job::none()).is_ok());
@@ -47,7 +48,7 @@ fn a_missing_part_is_reported_not_misread() {
     let (vault, _) = make_vault(d.path());
     let parts = split_vault(&vault, 100_000, &Job::none()).unwrap();
     fs::remove_file(parts.last().unwrap()).unwrap();
-    let err = Vault::open(&parts[0], "correct horse", &Job::none()).err().unwrap();
+    let err = Vault::open(&parts[0], &c("correct horse"), &Job::none()).err().unwrap();
     assert!(matches!(err, Error::Corrupted(_)), "{err:?}");
 }
 
@@ -76,10 +77,20 @@ fn split_vaults_are_read_only() {
     let (vault, _) = make_vault(d.path());
     let parts = split_vault(&vault, 100_000, &Job::none()).unwrap();
     let before: Vec<Vec<u8>> = parts.iter().map(|p| fs::read(p).unwrap()).collect();
-    let mut v = Vault::open(&parts[0], "correct horse", &Job::none()).unwrap();
+    let mut v = Vault::open(&parts[0], &c("correct horse"), &Job::none()).unwrap();
     assert_eq!(v.part_count(), parts.len());
-    let err = v.rewrite(&parts[0], "correct horse", FAST, &["data.bin".into()], &[], &Job::none()).err().unwrap();
+    let err =
+        v.rewrite(&parts[0], &c("correct horse"), &o(FAST), &["data.bin".into()], &[], &Job::none()).err().unwrap();
     assert!(matches!(err, Error::InvalidParams(_)), "{err:?}");
     let after: Vec<Vec<u8>> = parts.iter().map(|p| fs::read(p).unwrap()).collect();
     assert_eq!(before, after);
+}
+
+fn c(pw: &str) -> privavault_core::Credentials {
+    privavault_core::Credentials::password_only(pw)
+}
+
+#[allow(dead_code)]
+fn o(kdf: privavault_core::ScryptParams) -> privavault_core::LockOptions {
+    privavault_core::LockOptions { kdf, ..Default::default() }
 }

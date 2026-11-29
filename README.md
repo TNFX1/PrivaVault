@@ -20,7 +20,7 @@
   <p>Part of the PrivaApps family with <a href="https://github.com/TNFX1/PrivaBlock">PrivaBlock</a> and <a href="https://github.com/TNFX1/PrivaClean">PrivaClean</a>.</p>
 </div>
 
-<p align="center"><img src="assets/preview-2.5.3.png" alt="An unlocked vault in PrivaVault's dark theme: folders and files with Save buttons, and a sidebar showing the protection settings, this session's activity and the auto-lock countdown" width="820"></p>
+<p align="center"><img src="assets/preview-2.6.0.png" alt="An unlocked vault in PrivaVault's dark theme: folders and files with Save buttons, and a sidebar showing the protection settings, this session's activity and the auto-lock countdown" width="820"></p>
 
 ## What it does
 
@@ -57,12 +57,29 @@ optional request is an update check, and it stays off until you turn it on or pr
 PrivaVault's signature and installs it (Windows installer, AppImage, `.deb`, `.rpm` and the Arch
 package). A modified package is refused before anything is installed.
 
-**Open your 1.x vaults.** Every vault made by PrivaVault 1.x opens in 2.0.
+**Send a vault without sharing a password.** Create *My key* in Settings and send people your public key
+(`pv1…`). Paste someone's public key on the Lock screen and only they can open the vault, with their own
+key. A vault can have a password, people's keys, or both.
+
+**Keyfile (optional).** Lock a vault to a password *and* a file of your choice, such as a photo on a USB
+stick. Without that exact file it doesn't open, even with the right password. Off unless you turn it on.
+
+**Strong passwords in one click.** *Generate* fills in five random words from the EFF wordlist
+(about 64 bits), easy to type and hard to guess.
+
+**Smaller vaults.** Files are compressed before they are encrypted (on by default). Photos and videos
+that don't shrink are stored as they are.
+
+**Protect against damage.** Optional error correction (vault about 6 % larger) repairs small damage,
+for example on an old USB stick. *Check vault* tells you what was repaired and saves a repaired copy.
+
+**Open your older vaults.** Every vault made by PrivaVault 1.x and 2.x opens in 2.6. Vaults made by 2.6
+need 2.6 or later.
 
 | Light | Dark |
 | --- | --- |
-| <img src="docs/screenshots/lock-light-2.5.3.png" alt="Lock files screen in the light theme with four items selected and a strong password" width="420"> | <img src="docs/screenshots/lock-dark-2.5.3.png" alt="Lock files screen in the dark theme" width="420"> |
-| <img src="docs/screenshots/vault-light-2.5.3.png" alt="Unlocked vault in the light theme" width="420"> | <img src="docs/screenshots/vault-dark-2.5.3.png" alt="Unlocked vault in the dark theme" width="420"> |
+| <img src="docs/screenshots/lock-light-2.6.0.png" alt="Lock files screen in the light theme with four items selected and a strong password" width="420"> | <img src="docs/screenshots/lock-dark-2.6.0.png" alt="Lock files screen in the dark theme" width="420"> |
+| <img src="docs/screenshots/vault-light-2.6.0.png" alt="Unlocked vault in the light theme" width="420"> | <img src="docs/screenshots/vault-dark-2.6.0.png" alt="Unlocked vault in the dark theme" width="420"> |
 
 The theme follows your system, or you can pick light or dark in Settings. The interface is available in
 English and Turkish. Keyboard shortcuts: <kbd>Ctrl</kbd>+<kbd>N</kbd> lock files, <kbd>Ctrl</kbd>+<kbd>O</kbd>
@@ -72,9 +89,11 @@ open a vault, <kbd>Ctrl</kbd>+<kbd>L</kbd> lock the open vault, <kbd>Ctrl</kbd>+
 
 | | |
 | --- | --- |
-| **Password → key** | scrypt with 128 MiB of memory by default (up to 512 MiB). Each password guess costs an attacker that much memory and time. |
+| **Password → key** | scrypt with 128 MiB of memory by default (up to 512 MiB). Each password guess costs an attacker that much memory and time. An optional keyfile is mixed in as a second factor. |
+| **People's keys** | X25519 key agreement, built like age's recipients: the vault's random file key is wrapped for each person's public key. |
 | **Encryption** | AES-256-GCM in authenticated 64 KiB chunks (the STREAM construction). Each chunk is verified *before* any of it is written to disk. |
 | **Tampering** | Edited, reordered, truncated or extended vaults are detected. A damaged vault releases no data. |
+| **Damage** | Optional Reed-Solomon error correction repairs up to 4 bad bytes in every 136; repaired data is still authenticated. |
 | **No leftovers** | Nothing decrypted goes to a temp folder. Unfinished outputs are removed if something fails or you cancel. |
 | **Hostile vaults** | File names like `../../.bashrc` or absolute paths are shown, marked and never extracted. Names are always displayed as plain text. |
 | **Memory** | Keys are wiped when you lock the vault, when it auto-locks after 10 idle minutes, or when you quit. |
@@ -187,8 +206,13 @@ Further reading: [Architecture](docs/ARCHITECTURE.md) · [Project audit](docs/PR
 **I forgot my password. Can it be reset?**
 No. There is no backdoor and no recovery key. Keep the password in a password manager.
 
-**Can PrivaVault 1.x open vaults made by 2.0?**
-No. 2.0 writes a stronger format, and it opens both.
+**Can older versions open vaults made by 2.6?**
+No. 2.6 writes a new format (3), and it opens all older ones. A 1.x or 2.x vault you change in 2.6 is
+saved in the new format; the app tells you before.
+
+**What if I lose my keyfile or my key?**
+Then the vault opens only another way it was locked with (for example by someone else's key). Keep a
+copy of the keyfile, and use *Back up my key…* in Settings.
 
 **Does locking delete my original files?**
 Only if you tick *Delete the originals after locking*, and only after the new vault reopens and passes the check. On SSDs and copy-on-write filesystems such as
@@ -225,19 +249,31 @@ koyu seçilebilir.
   *PrivaVault ile kilitle*.
 * **Koruma:** scrypt (128–512 MiB) ve kimliği doğrulanmış 64 KiB parçalarda AES-256-GCM. Her parça diske
   yazılmadan önce doğrulanır.
+* **Parola paylaşmadan gönder:** Ayarlar → *Anahtarım* ile anahtarını oluştur, açık anahtarını (`pv1…`)
+  paylaş. Kilitleme ekranına birinin açık anahtarını yapıştırırsan kasayı yalnızca o kişi kendi
+  anahtarıyla açar. Kasada parola, anahtarlar ya da ikisi birden olabilir.
+* **Anahtar dosyası (isteğe bağlı):** Kasayı parolaya *ve* seçtiğin bir dosyaya kilitle. O dosyanın
+  aynısı olmadan doğru parolayla bile açılmaz. Sen açmadıkça kapalıdır.
+* **Tek tıkla güçlü parola:** *Oluştur* düğmesi EFF listesinden rastgele beş kelime yazar.
+* **Sıkıştırma:** Dosyalar şifrelenmeden önce sıkıştırılır (varsayılan açık); küçülmeyen fotoğraf ve
+  videolar olduğu gibi saklanır.
+* **Bozulmaya karşı koruma:** İsteğe bağlı hata düzeltme (kasa yaklaşık %6 büyür) eski USB bellekler
+  gibi yerlerdeki küçük hasarları onarır.
 * **Parola kurtarma yoktur.** Parolayı unutursanız kasa hiç kimse tarafından açılamaz.
 * **Kenar çubuğu:** Şifreleme, parola koruması ve otomatik kilit özeti; bu oturumda kilitlediğiniz, açtığınız
   ve çıkardığınız dosyaların listesi (yalnızca bellekte tutulur, çıkışta unutulur).
 * **Tek tıkla güncelleme:** Güncelleme denetimi varsayılan olarak kapalıdır. Yeni sürüm bulunduğunda
   *Şimdi güncelle* paketi indirir, PrivaVault imzasıyla doğrular ve kurar.
-* 1.x ile oluşturulan kasalar 2.0'da açılır.
-* **Komut satırı (Linux):** `privavault lock`, `open`, `list`, `check`; bölmek için `lock --split 2G` (ayrıntı: `privavault help`).
+* 1.x ve 2.x kasaları 2.6'da açılır; 2.6 ile yapılan kasalar için 2.6 veya üstü gerekir.
+* **Komut satırı (Linux):** `privavault lock`, `open`, `list`, `check`; bölmek için `lock --split 2G`,
+  ayrıca `--keyfile`, `--to`, `--ecc`, `--no-compress` (ayrıntı: `privavault help`).
 
 Kurulum için yukarıdaki [Install](#install) tablosuna, ayrıntılar için `docs/` klasörüne bakın.
 
 ## License
 
 MIT, see [LICENSE](LICENSE). The bundled IBM Plex Sans font is licensed under the SIL Open Font
-License ([ui/fonts/LICENSE-OFL.txt](ui/fonts/LICENSE-OFL.txt)).
+License ([ui/fonts/LICENSE-OFL.txt](ui/fonts/LICENSE-OFL.txt)). The passphrase generator uses the
+[EFF large wordlist](https://www.eff.org/dice) (CC BY 3.0 US).
 
 *Provided as is, without warranty. Keep backups of important files, and keep your passwords safe.*

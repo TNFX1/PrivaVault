@@ -106,7 +106,10 @@
 
           <div class="enc-side">
             <form class="pw-form" id="encPwForm" autocomplete="off">
-              <label for="encPw" data-i18n="enc.password"></label>
+              <div class="label-row">
+                <label for="encPw" data-i18n="enc.password"></label>
+                <button type="button" class="link" id="btnGenPw" data-i18n="enc.generate"></button>
+              </div>
               <div class="pw-field">
                 <input type="password" id="encPw" spellcheck="false" autocomplete="new-password" aria-describedby="pwMeterText">
                 <button type="button" class="reveal" data-target="encPw" data-i18n-aria="common.showPassword"></button>
@@ -120,8 +123,23 @@
                 <button type="button" class="reveal" data-target="encPw2" data-i18n-aria="common.showPassword"></button>
               </div>
               <p class="hint" id="pwMatch"></p>
+              <p class="hint" id="genNote" hidden data-i18n="enc.genNote"></p>
 
               <p class="note" data-i18n="enc.noRecovery"></p>
+              <details class="more" id="encMore">
+                <summary data-i18n="enc.more"></summary>
+              <label class="check"><input type="checkbox" id="encCompress" checked><span><b data-i18n="enc.compress"></b><small data-i18n="enc.compressHint"></small></span></label>
+              <label class="check"><input type="checkbox" id="encEcc"><span><b data-i18n="enc.ecc"></b><small data-i18n="enc.eccHint"></small></span></label>
+              <label class="check"><input type="checkbox" id="encUseKeyfile"><span><b data-i18n="enc.keyfile"></b><small data-i18n="enc.keyfileHint"></small></span></label>
+              <div class="keyfile-row" id="encKeyfileRow" hidden>
+                <button type="button" class="btn" id="btnPickKeyfile" data-i18n="enc.pickKeyfile"></button>
+                <span class="hint" id="encKeyfileName"></span>
+              </div>
+              <label for="encPeople" data-i18n="enc.people"></label>
+              <textarea id="encPeople" rows="2" spellcheck="false" autocomplete="off" data-i18n-placeholder="enc.peoplePlaceholder" aria-describedby="encPeopleHint"></textarea>
+              <p class="hint" id="encPeopleHint" data-i18n="enc.peopleHint"></p>
+              <label class="check" id="encIncludeMeRow" hidden><input type="checkbox" id="encIncludeMe" checked><span><b data-i18n="enc.includeMe"></b><small data-i18n="enc.includeMeHint"></small></span></label>
+              </details>
               <label for="encSplit" data-i18n="enc.split"></label>
               <select id="encSplit" aria-describedby="encSplitHint">
                 <option value="" data-i18n="enc.splitOff"></option>
@@ -185,6 +203,11 @@
                   <input type="password" id="openPw" spellcheck="false" autocomplete="current-password">
                   <button type="button" class="reveal" data-target="openPw" data-i18n-aria="common.showPassword"></button>
                 </div>
+                <label class="check" id="openUseKeyRow" hidden><input type="checkbox" id="openUseKey"><span><b data-i18n="open.useKey"></b><small data-i18n="open.useKeyHint"></small></span></label>
+                <div class="keyfile-row" id="openKeyfileRow" hidden>
+                  <button type="button" class="btn" id="btnOpenKeyfile" data-i18n="open.pickKeyfile"></button>
+                  <span class="hint" id="openKeyfileName"></span>
+                </div>
                 <button type="submit" class="btn primary wide" id="btnUnlock" data-i18n="open.submit"></button>
                 <p class="msg" id="openMsg" role="alert" hidden></p>
                 <p class="hint" id="openTip" data-i18n="open.tip"></p>
@@ -210,8 +233,10 @@
             <button class="btn" id="btnNewNote" data-i18n="note.new"></button>
             <button class="btn" id="btnVerify" data-i18n="vault.verify"></button>
             <button class="btn" id="btnChangePw" data-i18n="vault.changePw"></button>
+            <button class="btn" id="btnRepair" hidden data-i18n="vault.repair"></button>
           </div>
           <p class="legacy" id="legacyNote" hidden data-i18n="vault.legacy"></p>
+          <p class="legacy" id="formatNote" hidden data-i18n="vault.oldFormat"></p>
           <p class="legacy" id="splitNote" hidden></p>
           <p class="warn-line" id="unsafeNote" hidden></p>
           <div class="toolbar">
@@ -283,6 +308,31 @@
             </div>
           </fieldset>
 
+          <fieldset id="idSection">
+            <legend data-i18n="id.title"></legend>
+            <p class="hint" data-i18n="id.lead"></p>
+            <div id="idHave" hidden>
+              <span class="field-label" data-i18n="id.public"></span>
+              <code class="pubkey" id="idPublic"></code>
+              <div class="row gap">
+                <button type="button" class="btn" id="btnCopyId" data-i18n="id.copy"></button>
+                <button type="button" class="btn" id="btnExportId" data-i18n="id.export"></button>
+              </div>
+            </div>
+            <div id="idNone">
+              <label class="field-label" for="idPw" data-i18n="id.password"></label>
+              <input type="password" id="idPw" autocomplete="new-password" spellcheck="false">
+              <label class="field-label" for="idPw2" data-i18n="id.password2"></label>
+              <input type="password" id="idPw2" autocomplete="new-password" spellcheck="false">
+              <p class="hint" data-i18n="id.passwordHint"></p>
+              <div class="row gap">
+                <button type="button" class="btn primary" id="btnCreateId" data-i18n="id.create"></button>
+                <button type="button" class="btn" id="btnImportId" data-i18n="id.import"></button>
+              </div>
+            </div>
+            <p class="msg" id="idMsg" role="status" hidden></p>
+          </fieldset>
+
           <fieldset>
             <legend data-i18n="set.privacy"></legend>
             <label class="toggle"><input type="checkbox" name="check_updates"><span><b data-i18n="set.updates"></b><small data-i18n="set.updatesDesc"></small></span></label>
@@ -350,6 +400,11 @@
             <input type="password" id="ppNew" autocomplete="new-password" spellcheck="false">
             <label for="ppNew2" data-i18n="vault.newPw2"></label>
             <input type="password" id="ppNew2" autocomplete="new-password" spellcheck="false">
+            <label class="check"><input type="checkbox" id="ppUseKeyfile"><span><b data-i18n="enc.keyfile"></b><small data-i18n="enc.keyfileHint"></small></span></label>
+            <div class="keyfile-row" id="ppKeyfileRow" hidden>
+              <button type="button" class="btn" id="btnPpKeyfile" data-i18n="enc.pickKeyfile"></button>
+              <span class="hint" id="ppKeyfileName"></span>
+            </div>
           </div>
           <p class="msg" id="ppMsg" role="alert" hidden></p>
           <div class="row gap end">
