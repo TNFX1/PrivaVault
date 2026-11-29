@@ -17,16 +17,17 @@
     <a href="#faq">FAQ</a> ·
     <a href="#türkçe">Türkçe</a>
   </p>
+  <p>Part of the PrivaApps family with <a href="https://github.com/TNFX1/PrivaBlock">PrivaBlock</a> and <a href="https://github.com/TNFX1/PrivaClean">PrivaClean</a>.</p>
 </div>
 
-<p align="center"><img src="assets/preview-2.3.0.png" alt="An unlocked vault in PrivaVault's dark theme: folders and files with Save buttons, and a sidebar showing the protection settings, this session's activity and the auto-lock countdown" width="820"></p>
+<p align="center"><img src="assets/preview-2.5.3.png" alt="An unlocked vault in PrivaVault's dark theme: folders and files with Save buttons, and a sidebar showing the protection settings, this session's activity and the auto-lock countdown" width="820"></p>
 
 ## What it does
 
 **Lock files.** Pick files and folders, or drag them onto the window. Choose a password, and PrivaVault
 writes everything into one encrypted `.pvault` file. Your originals stay where they are unless you ask PrivaVault to delete them.
 
-**Open a vault.** Unlocking shows the contents straight away, without decrypting everything first. Save
+**Open a vault.** Unlocking shows the contents straight away as a folder tree, without decrypting everything first. Save
 a single file, extract the whole vault into a new folder, or export a plain ZIP. Images and text files
 can be previewed in memory without being written to disk.
 
@@ -60,8 +61,8 @@ package). A modified package is refused before anything is installed.
 
 | Light | Dark |
 | --- | --- |
-| <img src="docs/screenshots/lock-light-2.3.0.png" alt="Lock files screen in the light theme with four items selected and a strong password" width="420"> | <img src="docs/screenshots/lock-dark-2.3.0.png" alt="Lock files screen in the dark theme" width="420"> |
-| <img src="docs/screenshots/vault-light-2.3.0.png" alt="Unlocked vault in the light theme" width="420"> | <img src="docs/screenshots/vault-dark-2.3.0.png" alt="Unlocked vault in the dark theme" width="420"> |
+| <img src="docs/screenshots/lock-light-2.5.3.png" alt="Lock files screen in the light theme with four items selected and a strong password" width="420"> | <img src="docs/screenshots/lock-dark-2.5.3.png" alt="Lock files screen in the dark theme" width="420"> |
+| <img src="docs/screenshots/vault-light-2.5.3.png" alt="Unlocked vault in the light theme" width="420"> | <img src="docs/screenshots/vault-dark-2.5.3.png" alt="Unlocked vault in the dark theme" width="420"> |
 
 The theme follows your system, or you can pick light or dark in Settings. The interface is available in
 English and Turkish. Keyboard shortcuts: <kbd>Ctrl</kbd>+<kbd>N</kbd> lock files, <kbd>Ctrl</kbd>+<kbd>O</kbd>
@@ -153,7 +154,7 @@ On Linux you need the WebKitGTK 4.1 development files (Arch: `webkit2gtk-4.1`; D
 ### Tests
 
 ```bash
-cargo test --workspace           # 67 tests: crypto, both vault formats, tampering, fuzz-style robustness, notes, split vaults, paths, CLI
+cargo test --workspace           # 68 tests: crypto, both vault formats, tampering, fuzz-style robustness, notes, split vaults, paths, CLI
 node --test tests/ui/ui.test.js             # UI: translations, CSP rules, XSS regression
 python3 tests/gui/e2e.py         # 56 end-to-end checks against the real app window (Linux desktop)
 ```
@@ -209,7 +210,7 @@ koyu seçilebilir.
 
 * **Dosyaları kilitle:** Dosya ve klasörleri seçin ya da pencereye sürükleyin, parola belirleyin. Siz
   istemedikçe orijinal dosyalarınıza dokunulmaz.
-* **Kasa aç:** İçerik anında listelenir. Tek bir dosyayı kaydedebilir, hepsini yeni bir klasöre çıkarabilir
+* **Kasa aç:** İçerik anında bir klasör ağacı olarak listelenir. Tek bir dosyayı kaydedebilir, hepsini yeni bir klasöre çıkarabilir
   veya ZIP olarak kaydedebilirsiniz. Resim ve metin dosyaları diske yazılmadan önizlenebilir.
 * **Kasayı düzenle:** Açık kasaya dosya ekleyin veya çıkarın, parolasını değiştirin. *Kasayı denetle* her
   baytı hiçbir şey yazmadan doğrular. İsterseniz kilitledikten sonra orijinaller silinir (yalnızca yeni
