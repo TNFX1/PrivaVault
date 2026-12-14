@@ -124,6 +124,7 @@ limitations are in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
 | Debian, Ubuntu 22.04+ | `.deb` from [Releases](https://github.com/TNFX1/PrivaVault/releases) | [Linux](docs/LINUX_SETUP.md) |
 | Fedora, openSUSE | `.rpm` from Releases | [Linux](docs/LINUX_SETUP.md) |
 | Any Linux | `.AppImage` from Releases | [Linux](docs/LINUX_SETUP.md) |
+| Any Linux, sandboxed | `.flatpak` from Releases, then `flatpak install --user ./PrivaVault_*_x86_64.flatpak` | [Linux](docs/LINUX_SETUP.md#flatpak-any-distro-sandboxed) |
 | Windows 10 / 11 | `PrivaVault_x64-setup.exe` (installer) or `PrivaVault-Portable.exe` | [Windows](docs/WINDOWS_SETUP.md) |
 
 To remove PrivaVault, see the *Uninstall* section of the

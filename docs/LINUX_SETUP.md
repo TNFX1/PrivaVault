@@ -40,6 +40,15 @@ chmod +x PrivaVault_2.0.0_amd64.AppImage && ./PrivaVault_2.0.0_amd64.AppImage
 ```
 The AppImage does not register the `.pvault` file type or a menu entry by itself.
 
+### Flatpak (any distro, sandboxed)
+```bash
+flatpak install --user ./PrivaVault_2.6.0_x86_64.flatpak
+flatpak run io.github.tnfx1.PrivaVault
+```
+The bundle pulls the GNOME runtime from Flathub on first install. Inside the sandbox PrivaVault has
+no network and no file access of its own: files come and go through the system file chooser and drag
+and drop. It has no update check; install the next release's `.flatpak` the same way to update.
+
 ## Where things are
 
 | What | Path |
@@ -67,6 +76,7 @@ again after reinstalling, on any computer, but not without its password.
 | Arch / CachyOS package (`pacman -U` or `makepkg -si`) | `sudo pacman -R privavault` |
 | Debian / Ubuntu `.deb` | `sudo apt remove priva-vault` |
 | Fedora / openSUSE `.rpm` | `sudo dnf remove priva-vault` (openSUSE: `sudo zypper remove priva-vault`) |
+| Flatpak | `flatpak uninstall --user io.github.tnfx1.PrivaVault` |
 | AppImage | delete the `.AppImage` file; if you added it to your menu with a tool such as AppImageLauncher or Gear Lever, remove it there |
 
 The package manager also removes the menu entry, icons and the `.pvault` file type. Libraries that were

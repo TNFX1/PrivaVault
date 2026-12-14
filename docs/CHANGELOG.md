@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Releases include a `.flatpak` bundle (any Linux distro, sandboxed: no network, files only through the
+  file chooser and drag and drop). Install with `flatpak install --user ./PrivaVault_*_x86_64.flatpak`.
+
 ## 2.6.0 — 2026-11-29
 
 New vault format (3). Vaults made by 2.6 don't open in older versions; every older vault still opens,

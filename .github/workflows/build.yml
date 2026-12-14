@@ -173,9 +173,36 @@ jobs:
           name: privavault-arch
           path: out/*.pkg.tar.zst
 
+  flatpak:
+    name: Bundle (Flatpak)
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Flatpak tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: Build the .flatpak bundle (Flatpak has no in-app updater, a new release brings a new bundle)
+        run: |
+          python3 tools/release/flatpak_cargo_sources.py
+          flatpak-builder --user --install-deps-from=flathub --force-clean --disable-rofiles-fuse \
+            --state-dir=target/flatpak/state --repo=target/flatpak/repo \
+            target/flatpak/build packaging/flatpak/io.github.tnfx1.PrivaVault.yml
+          V=dev
+          [ "$GITHUB_REF_TYPE" = tag ] && V="${GITHUB_REF_NAME#v}"
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            target/flatpak/repo "PrivaVault_${V}_x86_64.flatpak" io.github.tnfx1.PrivaVault
+      - uses: actions/upload-artifact@v4
+        with:
+          name: privavault-flatpak
+          path: '*.flatpak'
+
   publish:
     name: Sign and publish release
-    needs: [release, arch]
+    needs: [release, arch, flatpak]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
