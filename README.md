@@ -9,6 +9,7 @@
     <a href="https://github.com/TNFX1/PrivaVault/actions/workflows/build.yml"><img src="https://github.com/TNFX1/PrivaVault/actions/workflows/build.yml/badge.svg" alt="CI"></a>
     <img src="https://img.shields.io/badge/platform-Linux%20%7C%20Windows-2f5bea" alt="Linux and Windows">
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2f5bea" alt="MIT license"></a>
+    <a href="https://tnfx1.github.io/#vault"><img src="https://img.shields.io/badge/website-tnfx1.github.io-2f5bea" alt="Website"></a>
   </p>
   <p>
     <a href="#install">Install</a> ·
@@ -17,7 +18,7 @@
     <a href="#faq">FAQ</a> ·
     <a href="#türkçe">Türkçe</a>
   </p>
-  <p>Part of the PrivaApps family with <a href="https://github.com/TNFX1/PrivaBlock">PrivaBlock</a> and <a href="https://github.com/TNFX1/PrivaClean">PrivaClean</a>.</p>
+  <p>Part of the <a href="https://tnfx1.github.io">PrivaApps</a> family with <a href="https://github.com/TNFX1/PrivaBlock">PrivaBlock</a> and <a href="https://github.com/TNFX1/PrivaClean">PrivaClean</a>.</p>
 </div>
 
 <p align="center"><img src="assets/preview-2.6.0.png" alt="An unlocked vault in PrivaVault's dark theme: folders and files with Save buttons, and a sidebar showing the protection settings, this session's activity and the auto-lock countdown" width="820"></p>
@@ -227,6 +228,8 @@ Yes, natively. That includes KDE Plasma (window icon, portal dialogs, notificati
 where a known WebKitGTK rendering issue is worked around automatically.
 
 ## Türkçe
+
+Türkçe tanıtım ve indirme sayfası: [tnfx1.github.io/tr.html](https://tnfx1.github.io/tr.html#vault)
 
 PrivaVault, dosya ve klasörlerinizi kendi bilgisayarınızda parolayla korunan tek bir kasa dosyasına
 şifreleyen, tamamen çevrimdışı bir uygulamadır. Hesap, bulut ve telemetri yoktur. Linux (KDE Plasma ve
