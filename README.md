@@ -21,7 +21,7 @@
   <p>Part of the <a href="https://tnfx1.github.io">PrivaApps</a> family with <a href="https://github.com/TNFX1/PrivaBlock">PrivaBlock</a> and <a href="https://github.com/TNFX1/PrivaClean">PrivaClean</a>.</p>
 </div>
 
-<p align="center"><img src="assets/preview-2.6.0.png" alt="An unlocked vault in PrivaVault's dark theme: folders and files with Save buttons, and a sidebar showing the protection settings, this session's activity and the auto-lock countdown" width="820"></p>
+<p align="center"><img src="docs/images/readme-vault.webp" width="100%" alt="PrivaVault locks files in an encrypted vault: an unlocked vault in the dark theme with folders and files, Save buttons, and a sidebar showing the protection settings and this session's activity"></p>
 
 ## What it does
 
@@ -77,10 +77,7 @@ for example on an old USB stick. *Check vault* tells you what was repaired and s
 **Open your older vaults.** Every vault made by PrivaVault 1.x and 2.x opens in 2.6. Vaults made by 2.6
 need 2.6 or later.
 
-| Light | Dark |
-| --- | --- |
-| <img src="docs/screenshots/lock-light-2.6.0.png" alt="Lock files screen in the light theme with four items selected and a strong password" width="420"> | <img src="docs/screenshots/lock-dark-2.6.0.png" alt="Lock files screen in the dark theme" width="420"> |
-| <img src="docs/screenshots/vault-light-2.6.0.png" alt="Unlocked vault in the light theme" width="420"> | <img src="docs/screenshots/vault-dark-2.6.0.png" alt="Unlocked vault in the dark theme" width="420"> |
+<img src="docs/images/readme-before-after.webp" width="100%" alt="Unlocked, you see your files; locked, nobody does: the same vault open with its files listed, and locked, asking for the password">
 
 The theme follows your system, or you can pick light or dark in Settings. The interface is available in
 English and Turkish. Keyboard shortcuts: <kbd>Ctrl</kbd>+<kbd>N</kbd> lock files, <kbd>Ctrl</kbd>+<kbd>O</kbd>
@@ -236,6 +233,8 @@ PrivaVault, dosya ve klasörlerinizi kendi bilgisayarınızda parolayla korunan 
 Wayland dahil) ile Windows'ta çalışır. Arayüz Türkçedir; tema sisteme uyar ya da Ayarlar'dan açık veya
 koyu seçilebilir.
 
+<img src="docs/images/readme-tr-vault.webp" width="100%" alt="PrivaVault dosyaları şifreli kasaya kilitler: koyu temada açık bir kasa, klasörler ve dosyalar, Kaydet düğmeleri ve koruma ayarlarını gösteren kenar çubuğu">
+
 * **Dosyaları kilitle:** Dosya ve klasörleri seçin ya da pencereye sürükleyin, parola belirleyin. Siz
   istemedikçe orijinal dosyalarınıza dokunulmaz.
 * **Kasa aç:** İçerik anında bir klasör ağacı olarak listelenir. Tek bir dosyayı kaydedebilir, hepsini yeni bir klasöre çıkarabilir
@@ -271,6 +270,8 @@ koyu seçilebilir.
 * 1.x ve 2.x kasaları 2.6'da açılır; 2.6 ile yapılan kasalar için 2.6 veya üstü gerekir.
 * **Komut satırı (Linux):** `privavault lock`, `open`, `list`, `check`; bölmek için `lock --split 2G`,
   ayrıca `--keyfile`, `--to`, `--ecc`, `--no-compress` (ayrıntı: `privavault help`).
+
+<img src="docs/images/readme-tr-before-after.webp" width="100%" alt="Açıkken dosyalarını görürsün, kilitliyken kimse göremez: aynı kasa açıkken dosyalarıyla, kilitliyken parola isterken">
 
 Kurulum için yukarıdaki [Install](#install) tablosuna, ayrıntılar için `docs/` klasörüne bakın.
 
