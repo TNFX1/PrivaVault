@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.6.1 — 2026-12-19
 
 - Releases include a `.flatpak` bundle (any Linux distro, sandboxed: no network, files only through the
   file chooser and drag and drop). Install with `flatpak install --user ./PrivaVault_*_x86_64.flatpak`.
