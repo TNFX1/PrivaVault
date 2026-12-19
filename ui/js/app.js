@@ -482,6 +482,7 @@ async function unlock(ev) {
       keyfile: !useKey && state.openKeyfile ? state.openKeyfile.path : null, useIdentity: useKey,
     }));
     $("openPw").value = "";
+    showMsg(msg, ""); // an earlier wrong-password note must not wait on the unlock screen after the next lock
     res.openedWithKey = useKey;
     state.vault = res;
     $("btnRepair").hidden = true;
