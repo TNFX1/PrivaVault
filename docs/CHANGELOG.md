@@ -4,6 +4,11 @@
 
 - Releases include a `.flatpak` bundle (any Linux distro, sandboxed: no network, files only through the
   file chooser and drag and drop). Install with `flatpak install --user ./PrivaVault_*_x86_64.flatpak`.
+- A wrong password when changing an open vault asks again instead of closing the dialog, so an edited
+  note is no longer lost.
+- Note titles with `: < > " | ? *` are stored with `-` in their place, so the note opens on Windows too.
+- The unlock screen no longer keeps an old "wrong password" message after the vault is locked again.
+- An empty file shows as `0 B`, like the other sizes.
 
 ## 2.6.0 — 2026-11-29
 

@@ -19,8 +19,9 @@ pub(crate) fn note_entries(notes: &[Note], taken: &mut HashSet<String>) -> Vec<M
     notes
         .iter()
         .map(|n| {
+            // Also the characters Windows refuses in a name, so a note typed on one system opens on all.
             let cleaned: String =
-                n.name.chars().map(|c| if c == '/' || c == '\\' || c.is_control() { '-' } else { c }).collect();
+                n.name.chars().map(|c| if c.is_control() || "/\\:<>\"|?*".contains(c) { '-' } else { c }).collect();
             let mut base = cleaned.trim().trim_start_matches('.').trim().to_string();
             if !base.to_lowercase().ends_with(".txt") {
                 base.push_str(".txt");

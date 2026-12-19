@@ -62,7 +62,7 @@ function applyI18n() {
 }
 
 function fmtBytes(n) {
-  if (!n) return state.lang === "tr" ? "0 bayt" : "0 bytes";
+  if (!n) return "0 B"; // same unit as the other sizes in a column
   const units = ["B", "KB", "MB", "GB", "TB"];
   const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
   const v = n / Math.pow(1024, i);
@@ -602,7 +602,8 @@ function previewKind(name, size) {
 const NOTE_MAX = 1024 * 1024;
 const utf8Len = (text) => new TextEncoder().encode(text).length;
 const noteName = (name) => {
-  const n = name.trim() || t("note.newTitle");
+  // Same characters the backend replaces (notes.rs), so the dialogs show the name it stores.
+  const n = name.replace(/[\x00-\x1f\x7f/\\:<>"|?*]/g, "-").trim() || t("note.newTitle");
   return /\.txt$/i.test(n) ? n : `${n}.txt`;
 };
 const isNote = (e) => !e.is_dir && !e.unsafe_path && !/[\\/]/.test(e.path) && /\.txt$/i.test(e.path) && e.size <= NOTE_MAX;
@@ -644,8 +645,8 @@ async function newVaultNote() {
   const n = await editNote({ title: t("note.newTitle") });
   if (!n) return;
   const name = noteName(n.name);
-  const answer = await askPassword({ title: t("note.saveTitle"), body: t("note.saveBody", { name }) });
-  if (answer) await editVault({ password: answer.password, notes: [{ name, text: n.text }] }, t("note.saved"));
+  await editWithPassword({ title: t("note.saveTitle"), body: t("note.saveBody", { name }) },
+    (a) => ({ password: a.password, notes: [{ name, text: n.text }] }), t("note.saved"));
 }
 
 async function editVaultNote(entry) {
@@ -660,12 +661,12 @@ async function editVaultNote(entry) {
   text = null;
   if (!n) return;
   const name = noteName(n.name);
-  const answer = await askPassword({ title: t("note.saveTitle"), body: t("note.saveBody", { name }) });
-  if (answer) await editVault({ password: answer.password, remove: [entry.path], notes: [{ name, text: n.text }] }, t("note.saved"));
+  await editWithPassword({ title: t("note.saveTitle"), body: t("note.saveBody", { name }) },
+    (a) => ({ password: a.password, remove: [entry.path], notes: [{ name, text: n.text }] }), t("note.saved"));
 }
 
 /** Ask for the vault password (and a new one when `change`). Resolves null on cancel. */
-function askPassword({ title, body, change = false }) {
+function askPassword({ title, body, change = false, error = "" }) {
   const dlg = $("pwPrompt");
   $("ppTitle").textContent = title;
   $("ppBody").textContent = body;
@@ -677,7 +678,7 @@ function askPassword({ title, body, change = false }) {
   $("ppKeyfileRow").hidden = !hadKeyfile;
   state.ppKeyfile = null;
   $("ppKeyfileName").textContent = "";
-  showMsg($("ppMsg"), "");
+  showMsg($("ppMsg"), error);
   dlg.showModal();
   $("ppPw").focus();
   return new Promise((resolve) => {
@@ -710,6 +711,7 @@ function askPassword({ title, body, change = false }) {
   });
 }
 
+/** Change the open vault. Returns the error, or null. A wrong password is left to the caller. */
 async function editVault(args, okText) {
   state.lastActivity = Date.now();
   showMsg($("vaultMsg"), "");
@@ -719,26 +721,39 @@ async function editVault(args, okText) {
     state.vault = res;
     renderVault();
     showMsg($("vaultMsg"), okText, true);
+    return null;
   } catch (e) {
-    showMsg($("vaultMsg"), errText(e));
+    if (e?.code !== "wrong_password") showMsg($("vaultMsg"), errText(e));
+    return e;
+  }
+}
+
+/** Ask for the password and apply `build(answer)`; a wrong password asks again, so a typed note is not lost. */
+async function editWithPassword(prompt, build, okText) {
+  let error = "";
+  for (;;) {
+    const answer = await askPassword({ ...prompt, error });
+    if (!answer) return;
+    const e = await editVault(build(answer), okText);
+    if (e?.code !== "wrong_password") return;
+    error = errText(e);
   }
 }
 
 async function addFiles() {
   const picked = await invoke("pick_inputs", { folders: false }).catch(() => []);
   if (!picked?.length) return;
-  const answer = await askPassword({ title: t("vault.addTitle"), body: t("vault.addBody", { n: picked.length }) });
-  if (answer) await editVault({ password: answer.password, add: picked.map((p) => p.path) }, t("vault.changed"));
+  await editWithPassword({ title: t("vault.addTitle"), body: t("vault.addBody", { n: picked.length }) },
+    (a) => ({ password: a.password, add: picked.map((p) => p.path) }), t("vault.changed"));
 }
 
 async function removeEntry(entry, base) {
-  const answer = await askPassword({ title: t("vault.removeTitle"), body: t("vault.removeBody", { name: base }) });
-  if (answer) await editVault({ password: answer.password, remove: [entry.path] }, t("vault.changed"));
+  await editWithPassword({ title: t("vault.removeTitle"), body: t("vault.removeBody", { name: base }) },
+    (a) => ({ password: a.password, remove: [entry.path] }), t("vault.changed"));
 }
 
 async function changePassword() {
-  const answer = await askPassword({ title: t("vault.pwTitle"), body: t("vault.pwBody"), change: true });
-  if (answer) await editVault(answer, t("vault.pwChanged"));
+  await editWithPassword({ title: t("vault.pwTitle"), body: t("vault.pwBody"), change: true }, (a) => a, t("vault.pwChanged"));
 }
 
 async function saveRepairedCopy() {

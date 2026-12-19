@@ -86,6 +86,17 @@ fn note_names_cannot_leave_the_vault_root() {
     assert_eq!(v.entries().len(), 3);
 }
 
+#[test]
+fn note_names_open_on_every_system() {
+    // A title typed on Linux must still be a valid file name when the vault is opened on Windows.
+    let d = tempfile::tempdir().unwrap();
+    let out = d.path().join("v.pvault");
+    create_vault_with_notes(&[], &[note("Alışveriş: liste? <1>", "x")], &out, &c("pw"), &o(FAST), &Job::none())
+        .unwrap();
+    let v = Vault::open(&out, &c("pw"), &Job::none()).unwrap();
+    assert_eq!(paths(&v), ["Alışveriş- liste- -1-.txt"]);
+}
+
 fn c(pw: &str) -> privavault_core::Credentials {
     privavault_core::Credentials::password_only(pw)
 }
