@@ -24,7 +24,7 @@ Offline file encryption for Linux and Windows. Built with Tauri 2 and Rust (MIT 
 - `cargo test --workspace`: Rust tests
 - `node --test tests/ui/ui.test.js`: UI tests. Pass the file itself; a directory argument fails on Node 22, which CI uses.
 - `python3 tests/gui/e2e.py`: end-to-end GUI checks over the WebKitGTK remote inspector
-- `cargo build -p privavault && python3 tests/gui/screenshots.py`: retake the README screenshots. Files are named `<name>-<version>.png` and the script rewrites the README.
+- `cargo build -p privavault && python3 tests/gui/screenshots.py`: retake the README images (dark, English and Turkish), framed in the PrivaApps style by `~/Projeler/PrivaApps-extras/readme-images/apps.mjs` into `docs/images/readme-*.webp`. Run it on Xvfb (`Xvfb :99 &`, then `env -u WAYLAND_DISPLAY DISPLAY=:99 GDK_BACKEND=x11`).
 - The Tauri CLI and cargo-audit live in `.tools/bin/` (gitignored).
 - AppImage: `cargo tauri build --bundles appimage --config ../packaging/linux/appimage.tauri.json`
 
